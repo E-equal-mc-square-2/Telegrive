@@ -9,9 +9,6 @@ java {
   targetCompatibility = JavaVersion.VERSION_11
 }
 
-kotlin {
-  jvmToolchain(11)
-}
 
 application {
   mainClass.set("com.telegrive.licensegen.MainKt")
