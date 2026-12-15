@@ -69,6 +69,11 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
     val vault = app.vaultStorage
     val privateCrypto = app.privateSpaceCrypto
 
+    val updateManager = com.example.data.update.UpdateManager(app, prefs)
+    val updateState: StateFlow<com.example.data.update.UpdateState> = updateManager.updateState
+    val currentVersionName: String get() = updateManager.currentVersionName
+    val currentVersionCode: Int get() = updateManager.currentVersionCode
+
     val authStep: StateFlow<TelegramAuthStep> = telegram.authStep
     val isTelegramConnected: StateFlow<Boolean> = telegram.isConnected
     val syncStatus: StateFlow<SyncStatus> = syncEngine.syncStatus
@@ -167,7 +172,7 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
     @OptIn(ExperimentalCoroutinesApi::class)
     val storageBreakdown: StateFlow<StorageBreakdown> = licenseEvaluation
         .flatMapLatest { eval ->
-            val quota = eval.certificate?.payload?.quotaBytes ?: 0L
+            val quota = eval.certificate?.payload?.quotaBytes ?: (10L * 1024L * 1024L * 1024L)
             storageRepo.observeStorageBreakdown(quota)
         }
         .stateIn(
@@ -463,7 +468,7 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
                 uris.map { uri -> queryUriSize(uri) }
             }
             val eval = licenseEvaluation.value
-            val quota = eval.certificate?.payload?.quotaBytes ?: 0L
+            val quota = eval.certificate?.payload?.quotaBytes ?: (10L * 1024L * 1024L * 1024L)
             val validation = storageRepo.validateUploadSizes(sizes, quota, eval.isPremiumUnlocked)
             if (validation.isFailure) {
                 _uiMessage.value = validation.exceptionOrNull()?.message
@@ -705,7 +710,7 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
                 chargingOnly = p.chargingOnlyBackup,
                 isOnWifi = syncEngine.isOnUnmeteredWifi(),
                 isCharging = syncEngine.isCharging(),
-                totalQuotaBytes = eval.certificate?.payload?.quotaBytes ?: 0L,
+                totalQuotaBytes = eval.certificate?.payload?.quotaBytes ?: (10L * 1024L * 1024L * 1024L),
                 isPremiumUnlocked = eval.isPremiumUnlocked
             )
             res.onSuccess { count ->
@@ -809,6 +814,13 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
     fun setAutoLockTimeoutSeconds(sec: Int) = viewModelScope.launch { prefs.setAutoLockTimeoutSeconds(sec) }
     fun setPrivateSpaceClientEncryption(enabled: Boolean) = viewModelScope.launch { prefs.setPrivateSpaceClientEncryption(enabled) }
     fun setAutoDownloadPreviews(enabled: Boolean) = viewModelScope.launch { prefs.setAutoDownloadPreviews(enabled) }
+    fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { prefs.setAutoCheckUpdates(enabled) }
+
+    fun checkForUpdates() = updateManager.checkForUpdates(true)
+    fun startUpdateDownload() = updateManager.startDownload()
+    fun cancelUpdateDownload() = updateManager.cancelDownload()
+    fun installUpdate() = updateManager.installUpdate()
+    fun dismissUpdate() = updateManager.dismissUpdate()
 
     fun configureAppLockPin(pin: String) {
         viewModelScope.launch {

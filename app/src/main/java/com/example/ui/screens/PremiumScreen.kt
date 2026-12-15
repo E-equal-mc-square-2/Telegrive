@@ -49,6 +49,7 @@ import com.example.domain.model.SignedLicenseCertificate
 import com.example.domain.model.StorageBreakdown
 import com.example.domain.model.TelegramUser
 import com.example.domain.model.TelegriveConstants
+import com.example.domain.telegram.TelegramBotSalesRouter
 import com.example.ui.components.GlassCard
 import com.example.ui.components.StorageQuotaCard
 import com.example.ui.theme.StatusAmber
@@ -384,10 +385,30 @@ fun PremiumScreen(
                             color = if (tier.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (tier.isEnabled) {
-                        OutlinedButton(onClick = openOwnerTelegram) {
-                            Text("Order")
+                    if (tier.isEnabled && tier.monthlyPriceMmk > 0L) {
+                        val botPlanId = TelegramBotSalesRouter.mapTierToBotPlanId(tier.id, billingCycle)
+                        val canOrder = botPlanId != null
+                        OutlinedButton(
+                            onClick = {
+                                if (botPlanId != null) {
+                                    val uri = TelegramBotSalesRouter.buildDeepLink(botPlanId)
+                                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    runCatching { context.startActivity(intent) }
+                                }
+                            },
+                            enabled = canOrder,
+                            modifier = Modifier.testTag("order_button_${tier.id}")
+                        ) {
+                            Text(if (canOrder) "Order" else "Plan Unavailable")
                         }
+                    } else if (tier.monthlyPriceMmk == 0L) {
+                        Text(
+                            text = "Active",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = StatusEmerald
+                        )
                     }
                 }
             }

@@ -1,0 +1,172 @@
+package com.example.data.update
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import com.example.data.preferences.TelegrivePreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import java.io.File
+
+class UpdateManager(
+    private val context: Context,
+    private val preferences: TelegrivePreferences,
+    private val releaseRepo: GitHubReleaseRepository = GitHubReleaseRepository(),
+    private val verifier: ApkChecksumVerifier = ApkChecksumVerifier(context),
+    private val downloader: ApkDownloader = ApkDownloader(context, verifier),
+    private val installer: ApkInstaller = ApkInstaller(context)
+) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
+
+    private val _latestMetadata = MutableStateFlow<UpdateMetadata?>(null)
+    val latestMetadata: StateFlow<UpdateMetadata?> = _latestMetadata.asStateFlow()
+
+    private var downloadJob: Job? = null
+    private var stagedApkFile: File? = null
+
+    val currentVersionCode: Int by lazy {
+        try {
+            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                pInfo.longVersionCode.toInt()
+            } else {
+                @Suppress("DEPRECATION")
+                pInfo.versionCode
+            }
+        } catch (_: Exception) {
+            1
+        }
+    }
+
+    val currentVersionName: String by lazy {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+        } catch (_: Exception) {
+            "1.0.0"
+        }
+    }
+
+    fun checkForUpdates(manual: Boolean = false) {
+        if (_updateState.value is UpdateState.Checking || _updateState.value is UpdateState.Downloading) {
+            return
+        }
+
+        _updateState.value = UpdateState.Checking
+        scope.launch {
+            val now = System.currentTimeMillis()
+            preferences.setLastUpdateCheckEpochMs(now)
+
+            releaseRepo.fetchLatestMetadata().fold(
+                onSuccess = { metadata ->
+                    _latestMetadata.value = metadata
+                    val isNewer = metadata.versionCode > currentVersionCode
+                    val isMandatory = metadata.mandatoryUpdate || currentVersionCode < metadata.minimumSupportedVersionCode
+
+                    if (isNewer) {
+                        _updateState.value = UpdateState.UpdateAvailable(
+                            metadata.copy(mandatoryUpdate = isMandatory)
+                        )
+                    } else {
+                        _updateState.value = UpdateState.UpToDate
+                    }
+                },
+                onFailure = { error ->
+                    _updateState.value = UpdateState.Failed(
+                        errorMessage = error.localizedMessage ?: "Failed to check for updates.",
+                        canRetry = true
+                    )
+                }
+            )
+        }
+    }
+
+    fun startDownload() {
+        val metadata = _latestMetadata.value ?: return
+        if (downloadJob?.isActive == true) return
+
+        _updateState.value = UpdateState.Downloading(metadata, 0f, 0L, 0L)
+
+        downloadJob = scope.launch {
+            val downloadResult = downloader.downloadApk(metadata) { progress, downloaded, total ->
+                _updateState.value = UpdateState.Downloading(metadata, progress, downloaded, total)
+            }
+
+            downloadResult.fold(
+                onSuccess = { apkFile ->
+                    stagedApkFile = apkFile
+                    _updateState.value = UpdateState.Verifying
+
+                    val verificationResult = verifier.verifyApk(apkFile, metadata, currentVersionCode)
+                    verificationResult.fold(
+                        onSuccess = {
+                            _updateState.value = UpdateState.ReadyToInstall(metadata, apkFile)
+                        },
+                        onFailure = { vErr ->
+                            apkFile.delete()
+                            _updateState.value = UpdateState.Failed(
+                                errorMessage = "Verification failed: ${vErr.localizedMessage}",
+                                canRetry = true
+                            )
+                        }
+                    )
+                },
+                onFailure = { dErr ->
+                    _updateState.value = UpdateState.Failed(
+                        errorMessage = "Download failed: ${dErr.localizedMessage}",
+                        canRetry = true
+                    )
+                }
+            )
+        }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        val meta = _latestMetadata.value
+        _updateState.value = if (meta != null && meta.versionCode > currentVersionCode) {
+            UpdateState.UpdateAvailable(meta)
+        } else {
+            UpdateState.Idle
+        }
+    }
+
+    fun installUpdate() {
+        val file = stagedApkFile
+        if (file == null || !file.exists()) {
+            _updateState.value = UpdateState.Failed("Update file not ready for installation.", canRetry = true)
+            return
+        }
+
+        installer.startInstallation(file).fold(
+            onSuccess = {
+                _updateState.value = UpdateState.InstallationPending
+            },
+            onFailure = { err ->
+                _updateState.value = UpdateState.Failed(
+                    errorMessage = err.localizedMessage ?: "Failed to launch installer.",
+                    canRetry = true
+                )
+            }
+        )
+    }
+
+    fun dismissUpdate() {
+        val current = _updateState.value
+        if (current is UpdateState.UpdateAvailable && current.metadata.mandatoryUpdate) {
+            return // Mandatory update cannot be dismissed
+        }
+        _updateState.value = UpdateState.Idle
+    }
+}

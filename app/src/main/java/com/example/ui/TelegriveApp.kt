@@ -110,8 +110,16 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
     val viewerLoading by viewModel.viewerLoading.collectAsStateWithLifecycle()
     val uiMessage by viewModel.uiMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
-
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    var showUpdateDialogExplicitly by remember { mutableStateOf(false) }
     var bypassAuthForPreviewCatalog by remember { mutableStateOf(false) }
+
+    val showUpdateDialog = showUpdateDialogExplicitly ||
+        updateState is com.example.data.update.UpdateState.UpdateAvailable ||
+        updateState is com.example.data.update.UpdateState.Downloading ||
+        updateState is com.example.data.update.UpdateState.Verifying ||
+        updateState is com.example.data.update.UpdateState.ReadyToInstall ||
+        updateState is com.example.data.update.UpdateState.Failed
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(uiMessage) {
@@ -122,6 +130,19 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
     }
 
     TelegriveTheme(darkTheme = prefs.darkTheme) {
+        if (showUpdateDialog) {
+            com.example.ui.components.UpdateDialog(
+                updateState = updateState,
+                currentVersionName = viewModel.currentVersionName,
+                onStartDownload = { viewModel.startUpdateDownload() },
+                onCancelDownload = { viewModel.cancelUpdateDownload() },
+                onInstallUpdate = { viewModel.installUpdate() },
+                onDismiss = {
+                    showUpdateDialogExplicitly = false
+                    viewModel.dismissUpdate()
+                }
+            )
+        }
         if (isAppLocked) {
             AppLockScreen(
                 biometricEnabled = prefs.biometricEnabled,
@@ -424,6 +445,12 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                     licenseEvaluation = licenseEvaluation,
                                     storageBreakdown = storageBreakdown,
                                     pricingTiers = pricingTiers,
+                                    updateState = updateState,
+                                    currentVersionName = viewModel.currentVersionName,
+                                    currentVersionCode = viewModel.currentVersionCode,
+                                    onToggleAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+                                    onCheckForUpdates = { viewModel.checkForUpdates() },
+                                    onOpenUpdateDialog = { showUpdateDialogExplicitly = true },
                                     onToggleDarkTheme = viewModel::setDarkTheme,
                                     onToggleWifiOnlyUploads = viewModel::setWifiOnlyUploads,
                                     onToggleAutoDownloadPreviews = viewModel::setAutoDownloadPreviews,

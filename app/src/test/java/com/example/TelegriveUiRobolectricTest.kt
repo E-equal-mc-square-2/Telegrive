@@ -5,7 +5,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.example.domain.model.DefaultPricingCatalog
 import com.example.domain.model.LicenseEvaluation
 import com.example.domain.model.LicensePayload
@@ -57,9 +59,11 @@ class TelegriveUiRobolectricTest {
             }
         }
 
-        composeTestRule.onNodeWithTag("auth_phone_input").performTextInput("+95911223344")
-        composeTestRule.onNodeWithTag("auth_phone_submit").performClick()
-        composeTestRule.onNodeWithTag("auth_qr_button").performClick()
+        composeTestRule.onNodeWithTag("auth_qr_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("auth_phone_input").performScrollTo().performTextReplacement("+95911223344")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("auth_phone_submit").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         assertTrue(submittedPhone == "+95911223344")

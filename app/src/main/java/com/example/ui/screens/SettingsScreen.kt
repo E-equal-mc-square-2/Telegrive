@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +39,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.preferences.UserPreferencesState
+import com.example.data.update.UpdateState
 import com.example.domain.model.LicenseEvaluation
 import com.example.domain.model.PricingTier
 import com.example.domain.model.StorageBreakdown
@@ -57,9 +60,15 @@ fun SettingsScreen(
     licenseEvaluation: LicenseEvaluation,
     storageBreakdown: StorageBreakdown,
     pricingTiers: List<PricingTier>,
+    updateState: UpdateState,
+    currentVersionName: String,
+    currentVersionCode: Int,
     onToggleDarkTheme: (Boolean) -> Unit,
     onToggleWifiOnlyUploads: (Boolean) -> Unit,
     onToggleAutoDownloadPreviews: (Boolean) -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     onClearCache: () -> Unit,
     onSyncNow: () -> Unit,
     onConfigurePin: (String) -> Unit,
@@ -211,6 +220,58 @@ fun SettingsScreen(
                             .testTag("open_pricing_editor_button")
                     ) {
                         Text("Edit Pricing")
+                    }
+                }
+            }
+        }
+
+        // Update Management
+        item {
+            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                Text("Software Updates", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                val stateText = when (updateState) {
+                    is UpdateState.Checking -> "Checking for updates..."
+                    is UpdateState.UpToDate -> "Telegrive is up to date (v$currentVersionName)"
+                    is UpdateState.UpdateAvailable -> "New version v${updateState.metadata.version} available!"
+                    is UpdateState.Downloading -> "Downloading update (${(updateState.progress * 100).toInt()}%)..."
+                    is UpdateState.Verifying -> "Verifying update package..."
+                    is UpdateState.ReadyToInstall -> "Ready to install v${updateState.metadata.version}"
+                    is UpdateState.InstallationPending -> "Installer launched"
+                    is UpdateState.Failed -> "Update check failed"
+                    else -> "Automatic & manual update manager"
+                }
+                Text(
+                    text = "Installed: v$currentVersionName (Code $currentVersionCode)\nStatus: $stateText",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                SettingsSwitchRow("Automatic update checks", prefs.autoCheckUpdates, onToggleAutoCheckUpdates)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(
+                        onClick = onCheckForUpdates,
+                        enabled = updateState !is UpdateState.Checking && updateState !is UpdateState.Downloading,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("check_updates_button")
+                    ) {
+                        if (updateState is UpdateState.Checking) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text("Check Now")
+                    }
+                    if (updateState is UpdateState.UpdateAvailable || updateState is UpdateState.ReadyToInstall) {
+                        OutlinedButton(
+                            onClick = onOpenUpdateDialog,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("view_update_button")
+                        ) {
+                            Text("View Update")
+                        }
                     }
                 }
             }

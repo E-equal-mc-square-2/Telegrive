@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.ViewLayoutMode
@@ -28,7 +29,8 @@ data class UserPreferencesState(
     val autoLockTimeoutSeconds: Int = 60,
     val privateSpaceClientEncryption: Boolean = true,
     val viewLayoutMode: ViewLayoutMode = ViewLayoutMode.LIST,
-    val autoDownloadPreviews: Boolean = true
+    val autoDownloadPreviews: Boolean = true,
+    val autoCheckUpdates: Boolean = true
 )
 
 class TelegrivePreferences(private val context: Context) {
@@ -46,6 +48,8 @@ class TelegrivePreferences(private val context: Context) {
         val PRIVATE_SPACE_CLIENT_ENCRYPTION = booleanPreferencesKey("private_space_client_encryption")
         val VIEW_LAYOUT_MODE = stringPreferencesKey("view_layout_mode")
         val AUTO_DOWNLOAD_PREVIEWS = booleanPreferencesKey("auto_download_previews")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
     }
 
     val state: Flow<UserPreferencesState> = context.telegriveDataStore.data.map { prefs ->
@@ -63,7 +67,8 @@ class TelegrivePreferences(private val context: Context) {
             viewLayoutMode = prefs[Keys.VIEW_LAYOUT_MODE]?.let {
                 runCatching { ViewLayoutMode.valueOf(it) }.getOrNull()
             } ?: ViewLayoutMode.LIST,
-            autoDownloadPreviews = prefs[Keys.AUTO_DOWNLOAD_PREVIEWS] ?: true
+            autoDownloadPreviews = prefs[Keys.AUTO_DOWNLOAD_PREVIEWS] ?: true,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
         )
     }
 
@@ -113,5 +118,13 @@ class TelegrivePreferences(private val context: Context) {
 
     suspend fun setAutoDownloadPreviews(enabled: Boolean) {
         context.telegriveDataStore.edit { it[Keys.AUTO_DOWNLOAD_PREVIEWS] = enabled }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.telegriveDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setLastUpdateCheckEpochMs(epochMs: Long) {
+        context.telegriveDataStore.edit { it[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = epochMs }
     }
 }

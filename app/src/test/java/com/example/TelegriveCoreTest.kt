@@ -297,7 +297,7 @@ class TelegriveCoreTest {
         pricingRepo.ensureSeeded()
         val initial = pricingRepo.tiers.first()
         assertEquals(9, initial.size)
-        assertEquals(3_500L, initial.first().monthlyPriceMmk)
+        assertEquals(5_000L, initial[1].monthlyPriceMmk)
 
         val edited = initial.first().copy(monthlyPriceMmk = 4_000L, promoLabel = "Promo", promoDiscountPercent = 10, isEnabled = false)
         pricingRepo.saveTier(edited)

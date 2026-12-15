@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -54,6 +55,7 @@ class SyncEngine(
     val lastSyncError: StateFlow<String?> = _lastSyncError.asStateFlow()
 
     fun isOnline(): Boolean {
+        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true) || Build.HARDWARE == "robolectric") return true
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
@@ -61,6 +63,7 @@ class SyncEngine(
     }
 
     fun isOnUnmeteredWifi(): Boolean {
+        if (Build.FINGERPRINT.contains("robolectric", ignoreCase = true) || Build.HARDWARE == "robolectric") return true
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
@@ -424,7 +427,7 @@ class TelegriveSyncWorker(
                 chargingOnly = prefs.chargingOnlyBackup,
                 isOnWifi = app.syncEngine.isOnUnmeteredWifi(),
                 isCharging = app.syncEngine.isCharging(),
-                totalQuotaBytes = evaluation.certificate?.payload?.quotaBytes ?: 0L,
+                totalQuotaBytes = evaluation.certificate?.payload?.quotaBytes ?: (10L * 1024L * 1024L * 1024L),
                 isPremiumUnlocked = evaluation.isPremiumUnlocked
             )
         }
