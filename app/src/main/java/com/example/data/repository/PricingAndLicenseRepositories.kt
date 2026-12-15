@@ -157,12 +157,10 @@ class PricingRepository(private val pricingDao: PricingTierDao) {
     }
 
     suspend fun ensureSeeded() {
-        if (pricingDao.getAllSnapshot().isEmpty()) {
-            val entities = DefaultPricingCatalog.initialTiers.mapIndexed { idx, tier ->
-                tier.toEntity(sortOrder = idx)
-            }
-            pricingDao.upsertAll(entities)
+        val entities = DefaultPricingCatalog.initialTiers.mapIndexed { idx, tier ->
+            tier.toEntity(sortOrder = idx)
         }
+        pricingDao.upsertAll(entities)
     }
 
     suspend fun saveTier(tier: PricingTier, sortOrder: Int = 99) {

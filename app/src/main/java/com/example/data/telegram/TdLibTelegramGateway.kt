@@ -77,7 +77,7 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
         if (client != null) return
 
         try {
-            Client.execute(TdApi.SetLogVerbosityLevel(1))
+            Client.execute(TdApi.SetLogVerbosityLevel(0))
             client = Client.create(
                 { update -> handleUpdate(update) },
                 { exception ->
@@ -280,28 +280,35 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
 
     override suspend fun findExistingStorageChannel(preferredChannelId: Long): Result<Long?> {
         return runCatching {
+            var foundId: Long? = null
             if (preferredChannelId != 0L) {
                 val chatObj = sendAsync(TdApi.GetChat(preferredChannelId)).getOrNull() as? TdApi.Chat
                 if (chatObj != null && chatObj.type is TdApi.ChatTypeSupergroup) {
-                    return@runCatching chatObj.id
+                    foundId = chatObj.id
                 }
             }
-
-            val chatsObj = sendAsync(TdApi.GetChats(TdApi.ChatListMain(), 100)).getOrThrow() as TdApi.Chats
-            for (chatId in chatsObj.chatIds) {
-                val chat = sendAsync(TdApi.GetChat(chatId)).getOrNull() as? TdApi.Chat ?: continue
-                val supergroupType = chat.type as? TdApi.ChatTypeSupergroup ?: continue
-                if (!supergroupType.isChannel) continue
-                if (chat.title == TelegriveConstants.STORAGE_CHANNEL_TITLE) {
-                    return@runCatching chat.id
-                }
-                val fullInfo = sendAsync(TdApi.GetSupergroupFullInfo(supergroupType.supergroupId))
-                    .getOrNull() as? TdApi.SupergroupFullInfo
-                if (fullInfo?.description?.contains(TelegriveConstants.STORAGE_CHANNEL_TAG) == true) {
-                    return@runCatching chat.id
+            if (foundId == null) {
+                val chatsObj = sendAsync(TdApi.GetChats(TdApi.ChatListMain(), 100)).getOrThrow() as TdApi.Chats
+                for (chatId in chatsObj.chatIds) {
+                    val chat = sendAsync(TdApi.GetChat(chatId)).getOrNull() as? TdApi.Chat ?: continue
+                    val supergroupType = chat.type as? TdApi.ChatTypeSupergroup ?: continue
+                    if (!supergroupType.isChannel) continue
+                    if (chat.title == TelegriveConstants.STORAGE_CHANNEL_TITLE) {
+                        foundId = chat.id
+                        break
+                    }
+                    val fullInfo = sendAsync(TdApi.GetSupergroupFullInfo(supergroupType.supergroupId))
+                        .getOrNull() as? TdApi.SupergroupFullInfo
+                    if (fullInfo?.description?.contains(TelegriveConstants.STORAGE_CHANNEL_TAG) == true) {
+                        foundId = chat.id
+                        break
+                    }
                 }
             }
-            null
+            if (foundId != null) {
+                runCatching { sendAsync(TdApi.AddChatToList(foundId, TdApi.ChatListArchive())) }
+            }
+            foundId
         }
     }
 
@@ -318,7 +325,9 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                 false
             )
         ).mapCatching { obj ->
-            (obj as? TdApi.Chat)?.id ?: error("Channel creation did not return Chat")
+            val chatId = (obj as? TdApi.Chat)?.id ?: error("Channel creation did not return Chat")
+            runCatching { sendAsync(TdApi.AddChatToList(chatId, TdApi.ChatListArchive())) }
+            chatId
         }
     }
 

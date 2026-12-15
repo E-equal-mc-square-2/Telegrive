@@ -408,7 +408,7 @@ fun AuthScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     CircularProgressIndicator(modifier = Modifier.size(22.dp))
                                     Spacer(modifier = Modifier.width(12.dp))
-                                    Text("Locating your private Telegrive storage channel…")
+                                    Text("Connecting to your secure cloud workspace…")
                                 }
                             }
                         }
@@ -417,14 +417,14 @@ fun AuthScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Filled.CloudQueue, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Text("Create Your Private Cloud Channel", style = MaterialTheme.typography.titleLarge)
+                                    Text("Create Your Private Cloud", style = MaterialTheme.typography.titleLarge)
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
-                                    text = "Welcome, ${authStep.user.displayName} (ID ${authStep.user.userId}).\n\n" +
-                                        "No existing '${TelegriveConstants.STORAGE_CHANNEL_TITLE}' channel was found. " +
-                                        "With your permission, Telegrive will create one private Telegram channel on your own account to store your files and folder sync metadata. " +
-                                        "Only you control this channel.",
+                                    text = "Welcome, ${authStep.user.displayName}.\n\n" +
+                                        "No existing cloud storage was found. " +
+                                        "With your permission, Telegrive will set up your secure private cloud workspace to store your files and folder sync metadata. " +
+                                        "Only you control your cloud.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -436,7 +436,7 @@ fun AuthScreen(
                                         .fillMaxWidth()
                                         .testTag("create_channel_consent_button")
                                 ) {
-                                    Text(if (isBusy) "Creating Channel…" else "Allow & Create Private Channel")
+                                    Text(if (isBusy) "Creating Cloud…" else "Allow to create cloud")
                                 }
                             }
                         }

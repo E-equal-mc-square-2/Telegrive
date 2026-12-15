@@ -344,8 +344,8 @@ fun HomeScreen(
         if (recentFiles.isEmpty()) {
             item {
                 EmptyCloudState(
-                    title = "Your private Telegram drive is ready",
-                    subtitle = "Upload files or photos to store them directly in your private Telegram storage channel."
+                    title = "Your private cloud drive is ready",
+                    subtitle = "Upload files or photos to store them securely in your private cloud."
                 )
             }
         } else {

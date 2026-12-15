@@ -87,6 +87,34 @@ fun PremiumScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. Free Plan Advertisement Banner
+        item {
+            GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.Verified,
+                        contentDescription = null,
+                        tint = StatusEmerald,
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Kiddo Forever Free Plan Active",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = StatusEmerald
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "You have 10 GB free cloud storage active by default — no key required! Explore our upgrade plans below featuring a 🔥 Forever 30% Off Sale on all 50GB+ tiers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         // 1. LOCKED / EXPIRED / REVOKED banner screen
         if (evaluation.status == LicenseStatus.EXPIRED || evaluation.status == LicenseStatus.REVOKED) {
             item {

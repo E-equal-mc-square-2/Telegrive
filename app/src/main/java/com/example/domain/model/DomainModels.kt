@@ -174,16 +174,15 @@ object DefaultPricingCatalog {
     const val TB = 1024L * GB
 
     val initialTiers: List<PricingTier> = listOf(
-        PricingTier("tier_kiddo", "Kiddo (Free)", 10L * GB, 0L, 0, "Forever Free", 0, null, null, true),
-        PricingTier("tier_30gb", "30 GB", 30L * GB, 3_500L),
-        PricingTier("tier_50gb", "50 GB", 50L * GB, 5_000L),
-        PricingTier("tier_100gb", "100 GB", 100L * GB, 9_000L),
-        PricingTier("tier_250gb", "250 GB", 250L * GB, 18_000L),
-        PricingTier("tier_500gb", "500 GB", 500L * GB, 30_000L),
-        PricingTier("tier_1tb", "1 TB", 1L * TB, 50_000L),
-        PricingTier("tier_2tb", "2 TB", 2L * TB, 90_000L),
-        PricingTier("tier_5tb", "5 TB", 5L * TB, 180_000L, isEnabled = true),
-        PricingTier("tier_10tb", "10 TB", 10L * TB, 300_000L, isEnabled = true),
+        PricingTier("tier_kiddo", "Kiddo (Free)", 10L * GB, 0L, 0, "Forever Free (Active by Default)", 0, null, null, true),
+        PricingTier("tier_50gb", "Vanta Pulse", 50L * GB, 5_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_100gb", "Nebula Vault", 100L * GB, 10_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_250gb", "Quantum Core", 250L * GB, 22_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_500gb", "Aether Cloud", 500L * GB, 40_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_1tb", "Eternity Prime", 1L * TB, 70_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_2tb", "Titan Infinite", 2L * TB, 120_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_5tb", "Cosmos Titan", 5L * TB, 240_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_10tb", "Galaxy Supreme", 10L * TB, 400_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
     )
 }
 
@@ -241,7 +240,7 @@ data class LicenseEvaluation(
     val errorDetail: String? = null
 ) {
     val isPremiumUnlocked: Boolean
-        get() = status == LicenseStatus.ACTIVE || status == LicenseStatus.EXPIRING_SOON
+        get() = status == LicenseStatus.ACTIVE || status == LicenseStatus.EXPIRING_SOON || certificate == null
 }
 
 @Serializable
