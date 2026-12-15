@@ -13,6 +13,8 @@ kotlin {
   jvmToolchain(11)
 }
 
+kotlin { jvmToolchain(21) }
+
 application {
   mainClass.set("com.telegrive.licensegen.MainKt")
 }
