@@ -1,0 +1,6 @@
+{
+  "name": "Telegrive",
+  "description": "Your Telegram. Your Private Cloud. Personal MTProto cloud drive with offline-first indexing, private space encryption, and cryptographically signed capacity licenses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
