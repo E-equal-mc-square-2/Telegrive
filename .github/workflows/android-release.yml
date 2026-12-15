@@ -119,6 +119,7 @@ jobs:
       - name: Build Debug APK (Fallback When Signing Secrets Missing)
         if: steps.signing.outputs.has_signing != 'true'
         run: |
+          keytool -genkeypair -v -keystore "${{ github.workspace }}/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           ./gradlew :app:assembleDebug \
             -PtelegriveVersionCode="${{ steps.version.outputs.version_code }}" \
             -PtelegriveVersionName="${{ steps.version.outputs.version_name }}"
