@@ -174,6 +174,7 @@ object DefaultPricingCatalog {
     const val TB = 1024L * GB
 
     val initialTiers: List<PricingTier> = listOf(
+        PricingTier("tier_kiddo", "Kiddo (Free)", 10L * GB, 0L, 0, "Forever Free", 0, null, null, true),
         PricingTier("tier_30gb", "30 GB", 30L * GB, 3_500L),
         PricingTier("tier_50gb", "50 GB", 50L * GB, 5_000L),
         PricingTier("tier_100gb", "100 GB", 100L * GB, 9_000L),

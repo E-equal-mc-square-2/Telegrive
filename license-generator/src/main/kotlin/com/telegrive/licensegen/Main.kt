@@ -67,6 +67,57 @@ fun main(args: Array<String>) {
             println("Issued Renewal License ID: ${rec.certificate.payload.licenseId}")
             println(manager.exportToken(rec.certificate))
         }
+        "bot-generator-snippet" -> {
+            println("--- Python Telegram Bot Key Generator Snippet ---")
+            println(
+                """
+                import base64
+                import json
+                import time
+                import ed25519 # pip install ed25519
+
+                # Owner Ed25519 private signing seed (keep secret on your bot server!)
+                # Generated via Owner License Manager
+                PRIVATE_SEED_HEX = "YOUR_OWNER_PRIVATE_SEED_HEX_32_BYTES"
+
+                def generate_tgv1_token(telegram_user_id: int, quota_gb: int, plan_name: str, duration_days: int):
+                    now_ms = int(time.time() * 1000)
+                    exp_ms = now_ms + (duration_days * 24 * 3600 * 1000)
+                    quota_bytes = quota_gb * 1024 * 1024 * 1024
+                    
+                    payload = {
+                        "licenseId": f"TGL-BOT-{now_ms % 100000}",
+                        "telegramUserId": telegram_user_id,
+                        "quotaBytes": quota_bytes,
+                        "planName": plan_name,
+                        "planType": "MONTHLY" if duration_days <= 31 else "YEARLY",
+                        "issuedAtEpochMs": now_ms,
+                        "activatedAtEpochMs": now_ms,
+                        "expiresAtEpochMs": exp_ms,
+                        "version": 1,
+                        "note": "Generated via Telegram Bot"
+                    }
+                    
+                    canonical = (
+                        f"v={payload['version']}|id={payload['licenseId']}|uid={payload['telegramUserId']}|"
+                        f"quota={payload['quotaBytes']}|plan={payload['planName']}|type={payload['planType']}|"
+                        f"iat={payload['issuedAtEpochMs']}|act={payload['activatedAtEpochMs']}|exp={payload['expiresAtEpochMs']}"
+                    )
+                    
+                    priv_key = ed25519.SigningKey(bytes.fromhex(PRIVATE_SEED_HEX))
+                    sig = priv_key.sign(canonical.encode('utf-8'))
+                    
+                    cert = {
+                        "payload": payload,
+                        "signatureBase64": base64.b64encode(sig).decode('utf-8')
+                    }
+                    
+                    json_bytes = json.dumps(cert, separators=(',', ':')).encode('utf-8')
+                    token = "TGV1." + base64.urlsafe_b64encode(json_bytes).decode('utf-8').rstrip('=')
+                    return token
+                """.trimIndent()
+            )
+        }
         "list" -> {
             val records = manager.listRecords(passphrase)
             records.forEach { rec ->
@@ -91,11 +142,12 @@ fun main(args: Array<String>) {
 private fun printUsage() {
     println(
         """
-        Telegrive Owner License Generator (Private Signing Tool - Outside Customer App)
+        Telegrive Owner License Generator & Telegram Bot Snippet Tool
         Commands:
           init-keys
           issue <telegramUserId> <quotaGb> <planName> <MONTHLY|YEARLY|CUSTOM> <durationDays> <amountMmk> [paymentRef]
           renew <previousLicenseId> <MONTHLY|YEARLY|CUSTOM> <durationDays> <amountMmk> <paymentRef>
+          bot-generator-snippet  (Outputs Python Telegram bot key generator code)
           list
           revoke <licenseId>
           backup <outputFilePath>
