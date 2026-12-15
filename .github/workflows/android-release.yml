@@ -7,9 +7,17 @@ on:
   workflow_dispatch:
     inputs:
       version_tag:
-        description: 'Version tag (e.g. v1.0.1)'
+        description: 'Release version tag (e.g. v1.0.0, v1.0.1, v1.1.0)'
         required: true
-        default: 'v1.0.1'
+        default: 'v1.0.0'
+      mandatory_update:
+        description: 'Mark update as mandatory for older versions'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   build-and-release:
@@ -29,84 +37,164 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run Unit Tests
-        run: ./gradlew testDebugUnitTest
-
-      - name: Decode Keystore
-        if: env.ANDROID_KEYSTORE_BASE64 != ''
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      - name: Resolve Version Information
+        id: version
         run: |
-          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > app/keystore.jks
-
-      - name: Build Release APK
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -f "app/keystore.jks" ]; then
-            ./gradlew assembleRelease \
-              -Pandroid.injected.signing.store.file=keystore.jks \
-              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-              -Pandroid.injected.signing.alias="$KEY_ALIAS" \
-              -Pandroid.injected.signing.password="$KEY_PASSWORD"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_NAME="${{ github.ref_name }}"
           else
-            echo "Keystore secret not found. Building release with default config."
-            ./gradlew assembleRelease
-          fi
-
-      - name: Verify APK and Generate Checksum & Metadata
-        id: metadata
-        run: |
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
-            echo "Release APK not found!"
-            exit 1
-          }
-          
-          TAG_NAME="${{ github.ref_name }}"
-          if [[ "$TAG_NAME" != v* ]]; then
             TAG_NAME="${{ github.event.inputs.version_tag }}"
           fi
           if [ -z "$TAG_NAME" ]; then
             TAG_NAME="v1.0.0"
           fi
-          VERSION_NAME="${TAG_NAME#v}"
-          
+          if [[ ! "$TAG_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Invalid version tag '$TAG_NAME'. Expected vMAJOR.MINOR.PATCH (e.g., v1.0.1)."
+            exit 1
+          fi
+
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+
+          if [ "$VERSION_NAME" = "1.0.0" ]; then
+            VERSION_CODE=1
+          else
+            VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          fi
+
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Resolved $TAG_NAME -> versionName=$VERSION_NAME, versionCode=$VERSION_CODE"
+
+      - name: Run Unit Tests
+        run: ./gradlew :app:testDebugUnitTest :license-generator:test
+
+      - name: Run Android Lint
+        run: ./gradlew :app:lintDebug
+
+      - name: Check Signing Secrets & Decode Keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/app/release-keystore.jks"
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets detected and decoded securely."
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing secrets missing (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD). Building debug APK only; skipping GitHub Release publish."
+          fi
+
+      - name: Build Signed Release APK
+        if: steps.signing.outputs.has_signing == 'true'
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease \
+            -PtelegriveVersionCode="${{ steps.version.outputs.version_code }}" \
+            -PtelegriveVersionName="${{ steps.version.outputs.version_name }}" \
+            -Pandroid.injected.signing.store.file="${{ github.workspace }}/app/release-keystore.jks" \
+            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+            -Pandroid.injected.signing.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.password="$KEY_PASSWORD"
+
+      - name: Build Debug APK (Fallback When Signing Secrets Missing)
+        if: steps.signing.outputs.has_signing != 'true'
+        run: |
+          ./gradlew :app:assembleDebug \
+            -PtelegriveVersionCode="${{ steps.version.outputs.version_code }}" \
+            -PtelegriveVersionName="${{ steps.version.outputs.version_name }}"
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f "${{ github.workspace }}/app/release-keystore.jks"
+
+      - name: Verify Signed Release APK & Generate latest.json
+        id: metadata
+        if: steps.signing.outputs.has_signing == 'true'
+        run: |
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
+            echo "::error::Release APK not found!"
+            exit 1
+          fi
+
+          # Verify APK package identity via Android SDK apkanalyzer/aapt2 if available
+          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name "aapt2" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$AAPT2" ]; then
+            BADGING=$("$AAPT2" dump badging "$APK_PATH" | head -n 1)
+            echo "APK badging: $BADGING"
+            if [[ "$BADGING" != *"name='com.telegrive.mm.app'"* ]]; then
+              echo "::error::APK package ID mismatch! Expected com.telegrive.mm.app"
+              exit 1
+            fi
+          fi
+
+          TAG_NAME="${{ steps.version.outputs.tag_name }}"
+          VERSION_NAME="${{ steps.version.outputs.version_name }}"
+          VERSION_CODE="${{ steps.version.outputs.version_code }}"
+          MANDATORY="${{ github.event.inputs.mandatory_update == true }}"
+          if [ -z "$MANDATORY" ]; then
+            MANDATORY="false"
+          fi
+          PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
           SHA256=$(sha256sum "$APK_PATH" | awk '{print $1}')
-          
           RENAMED_APK="Telegrive-${TAG_NAME}.apk"
           cp "$APK_PATH" "$RENAMED_APK"
-          
-          echo "apk_path=$RENAMED_APK" >> $GITHUB_OUTPUT
-          echo "version_name=$VERSION_NAME" >> $GITHUB_OUTPUT
-          echo "sha256=$SHA256" >> $GITHUB_OUTPUT
-          
+
+          echo "apk_path=$RENAMED_APK" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
+
           cat << EOF > latest.json
           {
-            "versionName": "$VERSION_NAME",
-            "versionCode": 1,
+            "version": "$VERSION_NAME",
+            "versionCode": $VERSION_CODE,
+            "releaseName": "Telegrive $TAG_NAME",
             "releaseNotes": "Automated GitHub Release for Telegrive $TAG_NAME",
             "downloadUrl": "https://github.com/E-equal-mc-square-2/Telegrive/releases/download/$TAG_NAME/$RENAMED_APK",
             "sha256": "$SHA256",
-            "forceUpdate": false
+            "mandatoryUpdate": $MANDATORY,
+            "minimumSupportedVersionCode": 1,
+            "publishedAt": "$PUBLISHED_AT"
           }
           EOF
           cat latest.json
 
-      - name: Cleanup Keystore
-        if: always()
-        run: rm -f app/keystore.jks
+      - name: Upload Release Artifacts
+        if: steps.signing.outputs.has_signing == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: telegrive-release-${{ steps.version.outputs.tag_name }}
+          path: |
+            ${{ steps.metadata.outputs.apk_path }}
+            latest.json
 
-      - name: Create GitHub Release and Upload Assets
+      - name: Upload Debug Test Artifact (Unsigned Fallback)
+        if: steps.signing.outputs.has_signing != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: telegrive-debug-${{ steps.version.outputs.tag_name }}
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Publish GitHub Release
+        if: steps.signing.outputs.has_signing == 'true'
         uses: softprops/action-gh-release@v2
         with:
           files: |
             ${{ steps.metadata.outputs.apk_path }}
             latest.json
-          tag_name: ${{ github.ref_name != '' && startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version_tag || 'v1.0.0' }}
-          name: Telegrive ${{ github.ref_name != '' && startsWith(github.ref, 'refs/tags/') && github.ref_name || github.event.inputs.version_tag || 'v1.0.0' }}
+          tag_name: ${{ steps.version.outputs.tag_name }}
+          name: Telegrive ${{ steps.version.outputs.tag_name }}
           draft: false
           prerelease: false
           generate_release_notes: true

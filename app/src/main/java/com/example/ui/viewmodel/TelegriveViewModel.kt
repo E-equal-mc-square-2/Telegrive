@@ -186,6 +186,7 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
             storageRepo.ensureDefaultFolders()
             pricingRepo.ensureSeeded()
             telegram.start()
+            updateManager.checkForUpdatesIfDue()
         }
 
         // Observe Telegram auth completion to discover/connect private storage channel

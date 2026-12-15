@@ -111,7 +111,7 @@ data class PricingTierEntity(
     val label: String,
     val quotaBytes: Long,
     val monthlyPriceMmk: Long,
-    val yearlyDiscountPercent: Int = 15,
+    val yearlyDiscountPercent: Int = 25,
     val promoLabel: String? = null,
     val promoDiscountPercent: Int = 0,
     val customDurationDays: Int? = null,

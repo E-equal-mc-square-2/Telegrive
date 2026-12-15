@@ -346,6 +346,12 @@ fun PremiumScreen(
                     )
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Yearly subscribers get +25% extra off on top of the Forever 30% Off sale!",
+                style = MaterialTheme.typography.labelMedium,
+                color = StatusEmerald
+            )
         }
 
         items(pricingTiers, key = { it.id }) { tier ->
@@ -372,7 +378,14 @@ fun PremiumScreen(
                         }
                         val priceText = when (billingCycle) {
                             LicensePlanType.MONTHLY -> "${Formatters.formatMmk(tier.effectiveMonthlyPriceMmk())} / month"
-                            LicensePlanType.YEARLY -> "${Formatters.formatMmk(tier.effectiveYearlyPriceMmk())} / year (${tier.yearlyDiscountPercent}% off)"
+                            LicensePlanType.YEARLY -> {
+                                val bonusLabel = if (tier.promoDiscountPercent > 0) {
+                                    "+${tier.yearlyDiscountPercent}% extra off"
+                                } else {
+                                    "${tier.yearlyDiscountPercent}% off"
+                                }
+                                "${Formatters.formatMmk(tier.effectiveYearlyPriceMmk())} / year ($bonusLabel)"
+                            }
                             LicensePlanType.CUSTOM -> if (tier.customPriceMmk != null && tier.customDurationDays != null) {
                                 "${Formatters.formatMmk(tier.customPriceMmk)} / ${tier.customDurationDays} days"
                             } else {

@@ -57,12 +57,25 @@ class UpdateManager(
         }
     }
 
+    fun checkForUpdatesIfDue(minIntervalMs: Long = 6L * 60L * 60L * 1000L) {
+        scope.launch {
+            val prefsNow = preferences.state.first()
+            if (!prefsNow.autoCheckUpdates) return@launch
+            val elapsed = System.currentTimeMillis() - prefsNow.lastUpdateCheckEpochMs
+            if (prefsNow.lastUpdateCheckEpochMs == 0L || elapsed >= minIntervalMs) {
+                checkForUpdates(manual = false)
+            }
+        }
+    }
+
     fun checkForUpdates(manual: Boolean = false) {
         if (_updateState.value is UpdateState.Checking || _updateState.value is UpdateState.Downloading) {
             return
         }
 
-        _updateState.value = UpdateState.Checking
+        if (manual) {
+            _updateState.value = UpdateState.Checking
+        }
         scope.launch {
             val now = System.currentTimeMillis()
             preferences.setLastUpdateCheckEpochMs(now)
@@ -77,15 +90,21 @@ class UpdateManager(
                         _updateState.value = UpdateState.UpdateAvailable(
                             metadata.copy(mandatoryUpdate = isMandatory)
                         )
-                    } else {
+                    } else if (manual) {
                         _updateState.value = UpdateState.UpToDate
+                    } else {
+                        _updateState.value = UpdateState.Idle
                     }
                 },
                 onFailure = { error ->
-                    _updateState.value = UpdateState.Failed(
-                        errorMessage = error.localizedMessage ?: "Failed to check for updates.",
-                        canRetry = true
-                    )
+                    if (manual) {
+                        _updateState.value = UpdateState.Failed(
+                            errorMessage = error.localizedMessage ?: "Failed to check for updates.",
+                            canRetry = true
+                        )
+                    } else {
+                        _updateState.value = UpdateState.Idle
+                    }
                 }
             )
         }

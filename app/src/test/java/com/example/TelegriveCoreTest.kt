@@ -297,7 +297,13 @@ class TelegriveCoreTest {
         pricingRepo.ensureSeeded()
         val initial = pricingRepo.tiers.first()
         assertEquals(9, initial.size)
+        assertEquals("Kiddo (10 GB)", initial[0].label)
+        assertEquals("Vanta Pulse (50 GB)", initial[1].label)
+        assertEquals("Eternity Prime (1 TB)", initial[5].label)
         assertEquals(5_000L, initial[1].monthlyPriceMmk)
+        assertEquals(3_500L, initial[1].effectiveMonthlyPriceMmk())
+        assertEquals(25, initial[1].yearlyDiscountPercent)
+        assertEquals(31_500L, initial[1].effectiveYearlyPriceMmk())
 
         val edited = initial.first().copy(monthlyPriceMmk = 4_000L, promoLabel = "Promo", promoDiscountPercent = 10, isEnabled = false)
         pricingRepo.saveTier(edited)
@@ -305,6 +311,28 @@ class TelegriveCoreTest {
         assertEquals(4_000L, after.monthlyPriceMmk)
         assertEquals(3_600L, after.effectiveMonthlyPriceMmk())
         assertFalse(after.isEnabled)
+    }
+
+    @Test
+    fun `update metadata decodes release latest json schema`() {
+        val sampleLatestJson = """
+            {
+              "version": "1.0.1",
+              "versionCode": 10001,
+              "releaseName": "Telegrive v1.0.1",
+              "releaseNotes": "Automated GitHub Release for Telegrive v1.0.1",
+              "downloadUrl": "https://github.com/E-equal-mc-square-2/Telegrive/releases/download/v1.0.1/Telegrive-v1.0.1.apk",
+              "sha256": "abc123",
+              "mandatoryUpdate": false,
+              "minimumSupportedVersionCode": 1,
+              "publishedAt": "2026-12-15T00:00:00Z"
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString<com.example.data.update.UpdateMetadata>(sampleLatestJson)
+        assertEquals("1.0.1", parsed.version)
+        assertEquals(10001, parsed.versionCode)
+        assertEquals("Telegrive v1.0.1", parsed.releaseName)
+        assertFalse(parsed.mandatoryUpdate)
     }
 }
 

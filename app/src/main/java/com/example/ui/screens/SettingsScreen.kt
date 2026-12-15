@@ -283,6 +283,8 @@ fun SettingsScreen(
                 Text("About & Legal", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 Text("Telegrive v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelSmall)
+                Text("Made By Kilometres De Vanta • Sign E = mc²", style = MaterialTheme.typography.labelSmall)
+                Text("Creator: Kyaw Zayar Win", style = MaterialTheme.typography.labelSmall)
                 Text("Support: ${TelegriveConstants.OWNER_TELEGRAM_HANDLE}", style = MaterialTheme.typography.labelSmall)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -290,6 +292,31 @@ fun SettingsScreen(
                     TextButton(onClick = { showTermsDialog = true }) { Text("Terms") }
                     TextButton(onClick = { showOssDialog = true }) { Text("OSS Licenses") }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://kilometres-bio.netlify.app")).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Bio")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://kilometres-museum.netlify.app")).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(intent) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Museum")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
                 OutlinedButton(
                     onClick = {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(TelegriveConstants.OWNER_TELEGRAM_URL)).apply {
@@ -413,7 +440,7 @@ fun SettingsScreen(
                     onSavePricingTier(
                         target.copy(
                             monthlyPriceMmk = priceStr.toLongOrNull() ?: target.monthlyPriceMmk,
-                            yearlyDiscountPercent = (discountStr.toIntOrNull() ?: 15).coerceIn(0, 90),
+                            yearlyDiscountPercent = (discountStr.toIntOrNull() ?: 25).coerceIn(0, 90),
                             promoLabel = promoLabel.trim().ifBlank { null },
                             promoDiscountPercent = (promoPct.toIntOrNull() ?: 0).coerceIn(0, 90),
                             isEnabled = enabled

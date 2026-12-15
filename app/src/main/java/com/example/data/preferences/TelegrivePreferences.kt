@@ -30,7 +30,8 @@ data class UserPreferencesState(
     val privateSpaceClientEncryption: Boolean = true,
     val viewLayoutMode: ViewLayoutMode = ViewLayoutMode.LIST,
     val autoDownloadPreviews: Boolean = true,
-    val autoCheckUpdates: Boolean = true
+    val autoCheckUpdates: Boolean = true,
+    val lastUpdateCheckEpochMs: Long = 0L
 )
 
 class TelegrivePreferences(private val context: Context) {
@@ -68,7 +69,8 @@ class TelegrivePreferences(private val context: Context) {
                 runCatching { ViewLayoutMode.valueOf(it) }.getOrNull()
             } ?: ViewLayoutMode.LIST,
             autoDownloadPreviews = prefs[Keys.AUTO_DOWNLOAD_PREVIEWS] ?: true,
-            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L
         )
     }
 

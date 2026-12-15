@@ -151,7 +151,7 @@ data class PricingTier(
     val label: String,
     val quotaBytes: Long,
     val monthlyPriceMmk: Long,
-    val yearlyDiscountPercent: Int = 15,
+    val yearlyDiscountPercent: Int = 25,
     val promoLabel: String? = null,
     val promoDiscountPercent: Int = 0,
     val customDurationDays: Int? = null,
@@ -174,15 +174,15 @@ object DefaultPricingCatalog {
     const val TB = 1024L * GB
 
     val initialTiers: List<PricingTier> = listOf(
-        PricingTier("tier_kiddo", "Kiddo (Free)", 10L * GB, 0L, 0, "Forever Free (Active by Default)", 0, null, null, true),
-        PricingTier("tier_50gb", "Vanta Pulse", 50L * GB, 5_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_100gb", "Nebula Vault", 100L * GB, 10_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_250gb", "Quantum Core", 250L * GB, 22_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_500gb", "Aether Cloud", 500L * GB, 40_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_1tb", "Eternity Prime", 1L * TB, 70_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_2tb", "Titan Infinite", 2L * TB, 120_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_5tb", "Cosmos Titan", 5L * TB, 240_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_10tb", "Galaxy Supreme", 10L * TB, 400_000L, 15, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_kiddo", "Kiddo (10 GB)", 10L * GB, 0L, 0, "Forever Free (Active by Default)", 0, null, null, true),
+        PricingTier("tier_50gb", "Vanta Pulse (50 GB)", 50L * GB, 5_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_100gb", "Nebula Vault (100 GB)", 100L * GB, 10_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_250gb", "Quantum Core (250 GB)", 250L * GB, 22_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_500gb", "Aether Cloud (500 GB)", 500L * GB, 40_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_1tb", "Eternity Prime (1 TB)", 1L * TB, 70_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_2tb", "Titan Infinite (2 TB)", 2L * TB, 120_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_5tb", "Cosmos Titan (5 TB)", 5L * TB, 240_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_10tb", "Galaxy Supreme (10 TB)", 10L * TB, 400_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
     )
 }
 
