@@ -1,0 +1,20 @@
+{
+  "name": "telegrive-tgcloud-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Telegram Serverless sales and Ed25519 license bot for Telegrive",
+  "scripts": {
+    "login": "tgcloud login",
+    "status": "tgcloud status",
+    "push": "tgcloud push",
+    "migrate": "tgcloud migrate",
+    "webhook": "tgcloud webhook",
+    "tasks": "tgcloud tasks",
+    "test": "node --test tests/bot.test.mjs",
+    "keygen": "node tools/keygen.mjs"
+  },
+  "devDependencies": {
+    "@tgcloud/cli": "^0.3.0"
+  }
+}
