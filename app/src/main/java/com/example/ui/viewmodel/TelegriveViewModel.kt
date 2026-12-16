@@ -1,12 +1,14 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.TelegriveApplication
 import com.example.data.local.BackupAlbumEntity
 import com.example.data.local.BackupHistoryEntity
@@ -14,6 +16,11 @@ import com.example.data.local.CloudFileEntity
 import com.example.data.local.CloudFolderEntity
 import com.example.data.local.PendingOperationEntity
 import com.example.data.preferences.UserPreferencesState
+import com.example.data.remote.GoogleSignInOutcome
+import com.example.data.remote.authStateFlow
+import com.example.data.remote.attemptAutoSignIn
+import com.example.data.remote.onGoogleSignInClicked
+import com.example.data.remote.signOutGoogleAndFirebase
 import com.example.data.sync.TelegriveSyncWorker
 import com.example.domain.model.FileCategory
 import com.example.domain.model.LicenseEvaluation
@@ -30,6 +37,7 @@ import com.example.domain.model.TelegramAuthStep
 import com.example.domain.model.TelegramUser
 import com.example.domain.model.TelegriveConstants
 import com.example.domain.model.ViewLayoutMode
+import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -53,7 +62,8 @@ enum class TelegriveDestination(val label: String) {
     PRIVATE_SPACE("Private Space"),
     TRASH("Trash"),
     PREMIUM("Premium"),
-    SETTINGS("Settings")
+    SETTINGS("Settings"),
+    OWNER_PANEL("Owner Panel")
 }
 
 class TelegriveViewModel(application: Application) : AndroidViewModel(application) {
@@ -65,11 +75,22 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
     private val pricingRepo = app.pricingRepository
     private val syncEngine = app.syncEngine
     private val backupManager = app.photoBackupManager
+    val ownerRepo = app.ownerRepository
     val prefs = app.preferences
     val vault = app.vaultStorage
     val privateCrypto = app.privateSpaceCrypto
+    val firebaseAuth = app.firebaseAuth
+    val firestoreDb = app.firestoreDb
 
-    val updateManager = com.example.data.update.UpdateManager(app, prefs)
+    val firebaseUser: StateFlow<FirebaseUser?> = (
+        firebaseAuth?.authStateFlow() ?: flowOf(null)
+        ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), firebaseAuth?.currentUser)
+
+    val updateManager = com.example.data.update.UpdateManager(
+        context = app,
+        preferences = prefs,
+        backendClient = app.backendFunctionsClient
+    )
     val updateState: StateFlow<com.example.data.update.UpdateState> = updateManager.updateState
     val currentVersionName: String get() = updateManager.currentVersionName
     val currentVersionCode: Int get() = updateManager.currentVersionCode
@@ -187,6 +208,13 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
             pricingRepo.ensureSeeded()
             telegram.start()
             updateManager.checkForUpdatesIfDue()
+            syncRemoteLicenseStatus()
+        }
+
+        viewModelScope.launch {
+            preferencesState.collect { pref ->
+                app.updateCachedBackendBaseUrl(pref.backendBaseUrl)
+            }
         }
 
         // Observe Telegram auth completion to discover/connect private storage channel
@@ -731,19 +759,146 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    // --- License & Pricing ---
+    // --- License & Pricing + Cloud Authentication ---
+
+    fun signInFirebaseWithGoogle(activityContext: Context, onComplete: ((Boolean) -> Unit)? = null) {
+        val auth = firebaseAuth ?: run {
+            _uiMessage.value = "Firebase Authentication is not initialized."
+            onComplete?.invoke(false)
+            return
+        }
+        val webClientId = runCatching { app.getString(R.string.default_web_client_id) }.getOrDefault("")
+        viewModelScope.launch {
+            _isBusy.value = true
+            when (val outcome = onGoogleSignInClicked(activityContext, auth, webClientId)) {
+                is GoogleSignInOutcome.Success -> {
+                    _uiMessage.value = "Signed in as ${outcome.user.email ?: outcome.user.uid}"
+                    syncRemoteLicenseStatus()
+                    onComplete?.invoke(true)
+                }
+                is GoogleSignInOutcome.Canceled -> onComplete?.invoke(false)
+                is GoogleSignInOutcome.NoSavedAccount -> {
+                    _uiMessage.value = outcome.message
+                    onComplete?.invoke(false)
+                }
+                is GoogleSignInOutcome.Error -> {
+                    _uiMessage.value = outcome.message
+                    onComplete?.invoke(false)
+                }
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun trySilentFirebaseGoogleSignIn(activityContext: Context) {
+        val auth = firebaseAuth ?: return
+        if (auth.currentUser != null) return
+        val webClientId = runCatching { app.getString(R.string.default_web_client_id) }.getOrDefault("")
+        if (webClientId.isBlank()) return
+        viewModelScope.launch {
+            attemptAutoSignIn(activityContext, auth, webClientId)
+        }
+    }
+
+    fun signOutFirebase(context: Context) {
+        val auth = firebaseAuth ?: return
+        viewModelScope.launch {
+            signOutGoogleAndFirebase(context, auth)
+            _uiMessage.value = "Signed out of Google / Owner account."
+        }
+    }
+
+    fun sendPasswordResetEmail(email: String) {
+        val trimmed = email.trim()
+        val auth = firebaseAuth ?: run {
+            _uiMessage.value = "Firebase Authentication is not initialized."
+            return
+        }
+        if (trimmed.isBlank()) {
+            _uiMessage.value = "Enter an email address first."
+            return
+        }
+        auth.sendPasswordResetEmail(trimmed)
+            .addOnSuccessListener {
+                _uiMessage.value = "Password reset email sent to $trimmed."
+            }
+            .addOnFailureListener { err ->
+                _uiMessage.value = err.localizedMessage ?: "Failed to send password reset email."
+            }
+    }
+
+    fun syncRemoteLicenseStatus() {
+        val cert = licenseRepo.currentCertificate.value ?: return
+        if (firebaseAuth?.currentUser == null) return
+        viewModelScope.launch {
+            ownerRepo.validateCloudLicense(cert.payload.licenseId).onSuccess { remote ->
+                when (remote.status.lowercase()) {
+                    "revoked", "locked" -> {
+                        licenseRepo.markLicenseRevokedRemotely(cert.payload.licenseId)
+                    }
+                    "active" -> {
+                        licenseRepo.unmarkLicenseRevokedRemotely(cert.payload.licenseId)
+                        val refreshedToken = remote.certificateToken
+                        if (!refreshedToken.isNullOrBlank() &&
+                            remote.expiresAtEpochMs > cert.payload.expiresAtEpochMs
+                        ) {
+                            val uid = (authStep.value as? TelegramAuthStep.Ready)?.user?.userId
+                                ?: vault.loadLastTelegramUserId().takeIf { it > 0L }
+                            licenseRepo.activateLicense(refreshedToken, uid)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     fun activateLicense(rawTokenOrJson: String) {
+        val trimmed = rawTokenOrJson.trim()
+        if (trimmed.isBlank()) return
+        val normalizedUpper = trimmed.uppercase().replace(" ", "")
         viewModelScope.launch {
-            val uid = (authStep.value as? TelegramAuthStep.Ready)?.user?.userId
-                ?: vault.loadLastTelegramUserId().takeIf { it > 0L }
-            val result = licenseRepo.activateLicense(rawTokenOrJson, uid)
+            val tgUser = (authStep.value as? TelegramAuthStep.Ready)?.user
+            val uid = tgUser?.userId ?: vault.loadLastTelegramUserId().takeIf { it > 0L }
+
+            if (normalizedUpper.startsWith("TG-PREM-")) {
+                if (firebaseAuth?.currentUser == null) {
+                    _uiMessage.value = "Please sign in with Google in the License Card first to redeem your TG-PREM key."
+                    return@launch
+                }
+                if (uid == null || uid <= 0L) {
+                    _uiMessage.value = "Connect your Telegram account first so the key can bind to your Telegram ID."
+                    return@launch
+                }
+                _isBusy.value = true
+                val installationId = vault.getOrCreateInstallationId()
+                ownerRepo.activateCloudLicenseKey(
+                    rawKey = normalizedUpper,
+                    telegramUserId = uid,
+                    telegramUsername = tgUser?.username,
+                    displayName = tgUser?.displayName,
+                    installationId = installationId
+                ).onSuccess { activated ->
+                    licenseRepo.unmarkLicenseRevokedRemotely(activated.issuedCertificateId)
+                    licenseRepo.activateLicense(activated.certificateToken, uid).onSuccess { eval ->
+                        _uiMessage.value = "Cloud license activated: ${eval.certificate?.payload?.planName ?: activated.planName}"
+                        tgUser?.let { discoverStorageChannel(it) }
+                    }.onFailure { err ->
+                        _uiMessage.value = err.localizedMessage ?: "Certificate signature check failed."
+                    }
+                }.onFailure { err ->
+                    _uiMessage.value = err.localizedMessage ?: "Cloud license activation failed."
+                }
+                _isBusy.value = false
+                return@launch
+            }
+
+            val result = licenseRepo.activateLicense(trimmed, uid)
             result.onSuccess { eval ->
                 when (eval.status) {
                     LicenseStatus.ACTIVE, LicenseStatus.EXPIRING_SOON -> {
                         _uiMessage.value = "License activated: ${eval.certificate?.payload?.planName}"
                         // Restore channel & indexing on renewal
-                        (authStep.value as? TelegramAuthStep.Ready)?.user?.let { discoverStorageChannel(it) }
+                        tgUser?.let { discoverStorageChannel(it) }
                     }
                     LicenseStatus.EXPIRED -> {
                         _uiMessage.value = "This license certificate is already expired."
@@ -816,6 +971,19 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
     fun setPrivateSpaceClientEncryption(enabled: Boolean) = viewModelScope.launch { prefs.setPrivateSpaceClientEncryption(enabled) }
     fun setAutoDownloadPreviews(enabled: Boolean) = viewModelScope.launch { prefs.setAutoDownloadPreviews(enabled) }
     fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { prefs.setAutoCheckUpdates(enabled) }
+
+    fun saveBackendBaseUrl(url: String) = viewModelScope.launch {
+        val clean = url.trim().trimEnd('/')
+        if (clean.isNotBlank()) {
+            prefs.setBackendBaseUrl(clean)
+            app.updateCachedBackendBaseUrl(clean)
+            _uiMessage.value = "Updated backend URL."
+        }
+    }
+
+    fun notifyMessage(message: String) {
+        _uiMessage.value = message
+    }
 
     fun checkForUpdates() = updateManager.checkForUpdates(true)
     fun startUpdateDownload() = updateManager.startDownload()

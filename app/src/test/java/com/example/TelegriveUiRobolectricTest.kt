@@ -133,4 +133,41 @@ class TelegriveUiRobolectricTest {
 
         assertTrue(unlocked)
     }
+
+    @Test
+    fun `owner control screen displays google sign in button when signed out`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val backendClient = com.example.data.remote.BackendFunctionsClient(
+            auth = null,
+            baseUrlProvider = { "https://example.invalid" }
+        )
+        val ownerRepo = com.example.data.remote.OwnerRepository(
+            context = context,
+            firestoreProvider = { null },
+            authProvider = { null },
+            backendClient = backendClient
+        )
+        var signInClicked = false
+
+        composeTestRule.setContent {
+            TelegriveTheme {
+                com.example.ui.screens.OwnerControlScreen(
+                    firebaseUser = null,
+                    ownerRepository = ownerRepo,
+                    pricingTiers = DefaultPricingCatalog.initialTiers,
+                    backendBaseUrl = "https://example.invalid",
+                    onSaveBackendBaseUrl = {},
+                    onGoogleSignIn = { signInClicked = true },
+                    onSignOut = {},
+                    onSendPasswordReset = {},
+                    onCopySensitive = { _, _ -> },
+                    onNotify = {}
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("owner_google_signin_button").assertIsDisplayed().performClick()
+        assertTrue(signInClicked)
+    }
 }

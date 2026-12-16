@@ -3,7 +3,10 @@ package com.example.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,28 +18,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.EnhancedEncryption
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.RestoreFromTrash
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.EnhancedEncryption
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.RestoreFromTrash
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,13 +42,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.CloudFileEntity
-import com.example.ui.components.CloudFileRow
+import com.example.ui.components.CloudFileRowItem
 import com.example.ui.components.EmptyCloudState
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidDivider
+import com.example.ui.components.LiquidGlassDialog
+import com.example.ui.components.LiquidPrimaryButton
+import com.example.ui.components.LiquidSecondaryButton
+import com.example.ui.components.LiquidSectionContainer
+import com.example.ui.components.LiquidSegmentedControl
+import com.example.ui.components.LiquidTextField
+import com.example.ui.components.isDarkGlassTheme
+import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
@@ -67,10 +75,14 @@ fun FavoritesScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Favorites", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                text = "Favorites",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
             Spacer(Modifier.height(4.dp))
         }
         if (files.isEmpty()) {
@@ -81,15 +93,22 @@ fun FavoritesScreen(
                 )
             }
         } else {
-            items(files, key = { it.id }) { file ->
-                CloudFileRow(
-                    file = file,
-                    isSelected = false,
-                    selectionMode = false,
-                    onClick = { onOpenFile(file) },
-                    onToggleSelect = {},
-                    onToggleFavorite = { onToggleFavorite(file.id) }
-                )
+            item {
+                LiquidSectionContainer {
+                    files.forEachIndexed { index, file ->
+                        CloudFileRowItem(
+                            file = file,
+                            isSelected = false,
+                            selectionMode = false,
+                            onClick = { onOpenFile(file) },
+                            onToggleSelect = {},
+                            onToggleFavorite = { onToggleFavorite(file.id) }
+                        )
+                        if (index < files.lastIndex) {
+                            LiquidDivider(insetStart = 74.dp)
+                        }
+                    }
+                }
             }
         }
     }
@@ -111,20 +130,30 @@ fun RecentScreen(
     }
     val activeList = if (selectedTab == 0) recentlyOpened else recentlyUploaded
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        Spacer(Modifier.height(14.dp))
         Text(
             text = "Recent Activity",
             style = MaterialTheme.typography.headlineMedium,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            color = MaterialTheme.colorScheme.onBackground
         )
-        TabRow(selectedTabIndex = selectedTab) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Recently Opened") })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Recently Uploaded") })
-        }
+        Spacer(Modifier.height(12.dp))
+        LiquidSegmentedControl(
+            options = listOf(0, 1),
+            selectedOption = selectedTab,
+            labelProvider = { idx -> if (idx == 0) "Recently Opened" else "Recently Uploaded" },
+            onSelect = { selectedTab = it }
+        )
+
+        Spacer(Modifier.height(14.dp))
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (activeList.isEmpty()) {
@@ -135,15 +164,22 @@ fun RecentScreen(
                     )
                 }
             } else {
-                items(activeList, key = { it.id }) { file ->
-                    CloudFileRow(
-                        file = file,
-                        isSelected = false,
-                        selectionMode = false,
-                        onClick = { onOpenFile(file) },
-                        onToggleSelect = {},
-                        onToggleFavorite = { onToggleFavorite(file.id) }
-                    )
+                item {
+                    LiquidSectionContainer {
+                        activeList.forEachIndexed { index, file ->
+                            CloudFileRowItem(
+                                file = file,
+                                isSelected = false,
+                                selectionMode = false,
+                                onClick = { onOpenFile(file) },
+                                onToggleSelect = {},
+                                onToggleFavorite = { onToggleFavorite(file.id) }
+                            )
+                            if (index < activeList.lastIndex) {
+                                LiquidDivider(insetStart = 74.dp)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -174,7 +210,7 @@ fun PrivateSpaceScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             Row(
@@ -182,12 +218,16 @@ fun PrivateSpaceScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Private Space", style = MaterialTheme.typography.headlineMedium)
-                Button(
+                Text(
+                    text = "Private Space",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                LiquidPrimaryButton(
                     onClick = { docPicker.launch(arrayOf("*/*")) },
                     modifier = Modifier.testTag("private_space_upload_button")
                 ) {
-                    Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Add File")
                 }
@@ -195,20 +235,26 @@ fun PrivateSpaceScreen(
         }
 
         item {
-            GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
+            GlassCard(
+                highlighted = true,
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(8.dp))
-                    Text("Security Layers Explained", style = MaterialTheme.typography.titleMedium)
+                    Text("Security Layers", style = MaterialTheme.typography.titleMedium)
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "• App Lock (Biometric / PIN) protects local access to Telegrive on this device.\n" +
-                        "• Standard files use Telegram MTProto transport & private channel storage.\n" +
-                        "• Client-Side AES-256-GCM Encryption encrypts Private Space files on your device BEFORE uploading to Telegram. Losing your recovery key means encrypted files cannot be decrypted.",
+                    text = "• App Lock (Biometric / PIN) protects local access on this device.\n" +
+                        "• Standard files use Telegram MTProto transport & private cloud storage.\n" +
+                        "• Client-Side AES-256-GCM encrypts Private Space files locally BEFORE upload. Keep your recovery key safe.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(Modifier.height(12.dp))
+                LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
                 Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -216,7 +262,7 @@ fun PrivateSpaceScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Filled.EnhancedEncryption, contentDescription = null, tint = StatusEmerald, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.EnhancedEncryption, contentDescription = null, tint = StatusEmerald, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("AES-256-GCM before upload", style = MaterialTheme.typography.titleSmall)
                     }
@@ -226,14 +272,14 @@ fun PrivateSpaceScreen(
                         modifier = Modifier.testTag("private_space_encrypt_switch")
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
+                Spacer(Modifier.height(12.dp))
+                LiquidSecondaryButton(
                     onClick = { showRecoveryDialog = true },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("private_space_recovery_key_button")
                 ) {
-                    Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Manage Encryption Recovery Key")
                 }
@@ -244,23 +290,36 @@ fun PrivateSpaceScreen(
             item {
                 EmptyCloudState(
                     title = "Private Space is empty",
-                    subtitle = "Hidden files stored here can be encrypted with AES-256-GCM on your device before reaching Telegram."
+                    subtitle = "Hidden files stored here can be encrypted with AES-256-GCM on your device before upload."
                 )
             }
         } else {
-            items(files, key = { it.id }) { file ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CloudFileRow(
-                        file = file,
-                        isSelected = false,
-                        selectionMode = false,
-                        onClick = { onOpenFile(file) },
-                        onToggleSelect = {},
-                        onToggleFavorite = {},
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { onTrashFile(file.id) }) {
-                        Icon(Icons.Filled.DeleteForever, contentDescription = "Move to Trash")
+            item {
+                LiquidSectionContainer {
+                    files.forEachIndexed { index, file ->
+                        CloudFileRowItem(
+                            file = file,
+                            isSelected = false,
+                            selectionMode = false,
+                            onClick = { onOpenFile(file) },
+                            onToggleSelect = {},
+                            onToggleFavorite = {},
+                            trailingAction = {
+                                IconButton(
+                                    onClick = { onTrashFile(file.id) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteForever,
+                                        contentDescription = "Move to Trash",
+                                        tint = StatusCoral
+                                    )
+                                }
+                            }
+                        )
+                        if (index < files.lastIndex) {
+                            LiquidDivider(insetStart = 74.dp)
+                        }
                     }
                 }
             }
@@ -268,44 +327,15 @@ fun PrivateSpaceScreen(
     }
 
     if (showRecoveryDialog) {
-        AlertDialog(
+        val dark = isDarkGlassTheme()
+        LiquidGlassDialog(
             onDismissRequest = { showRecoveryDialog = false },
-            title = { Text("Private Space Recovery Key") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Store this key offline safely. If you reinstall or switch devices, import it to decrypt AES-256-GCM Private Space files.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusAmber
-                    )
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            text = recoveryKeyHex,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = { onCopyRecoveryKey(recoveryKeyHex) }) {
-                            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Copy Securely")
-                        }
-                    }
-                    OutlinedTextField(
-                        value = importInput,
-                        onValueChange = {
-                            importInput = it
-                            importFeedback = null
-                        },
-                        label = { Text("Import Recovery Key (64 hex chars)") },
-                        singleLine = true
-                    )
-                    importFeedback?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
+            title = { Text("Private Space Recovery Key", style = MaterialTheme.typography.titleLarge) },
+            dismissButton = {
+                LiquidSecondaryButton(onClick = { showRecoveryDialog = false }) { Text("Close") }
             },
             confirmButton = {
-                TextButton(
+                LiquidPrimaryButton(
                     onClick = {
                         importFeedback = if (onImportRecoveryKey(importInput)) {
                             "Recovery key imported."
@@ -315,11 +345,52 @@ fun PrivateSpaceScreen(
                     },
                     enabled = importInput.isNotBlank()
                 ) { Text("Import Key") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRecoveryDialog = false }) { Text("Close") }
             }
-        )
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Store this key offline safely. If you reinstall or switch devices, import it to decrypt AES-256-GCM Private Space files.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = StatusAmber
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (dark) Color.White.copy(alpha = 0.05f) else MaterialTheme.colorScheme.surfaceVariant)
+                        .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                        .padding(12.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = recoveryKeyHex,
+                            style = MonoCodeStyle,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(onClick = { onCopyRecoveryKey(recoveryKeyHex) }) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Copy Securely")
+                        }
+                    }
+                }
+                LiquidTextField(
+                    value = importInput,
+                    onValueChange = {
+                        importInput = it
+                        importFeedback = null
+                    },
+                    label = "Import Recovery Key (64 hex chars)",
+                    placeholder = "Paste 64 hex characters",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                importFeedback?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
     }
 }
 
@@ -335,17 +406,21 @@ fun TrashScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Trash & Recovery", style = MaterialTheme.typography.headlineMedium)
+            Text(
+                text = "Trash & Recovery",
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Files in Trash keep their original Telegram channel message intact until you confirm permanent deletion.",
+                text = "Files in Trash remain recoverable until you confirm permanent deletion.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
         }
 
         if (trashedFiles.isEmpty()) {
@@ -356,36 +431,49 @@ fun TrashScreen(
                 )
             }
         } else {
-            items(trashedFiles, key = { it.id }) { file ->
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = file.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${Formatters.formatBytes(file.sizeBytes)} • Trashed ${Formatters.formatDateTime(file.trashedAtMs ?: 0L)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
-                            onClick = { onRestoreFile(file.id) },
-                            modifier = Modifier.testTag("restore_trash_${file.id}")
+            item {
+                LiquidSectionContainer {
+                    trashedFiles.forEachIndexed { index, file ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Filled.RestoreFromTrash, contentDescription = "Restore file", tint = StatusEmerald)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = file.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "${Formatters.formatBytes(file.sizeBytes)} • Trashed ${Formatters.formatDateTime(file.trashedAtMs ?: 0L)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = { onRestoreFile(file.id) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("restore_trash_${file.id}")
+                            ) {
+                                Icon(Icons.Rounded.RestoreFromTrash, contentDescription = "Restore file", tint = StatusEmerald)
+                            }
+                            IconButton(
+                                onClick = { pendingPermanentDelete = file },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("delete_perm_${file.id}")
+                            ) {
+                                Icon(Icons.Rounded.DeleteForever, contentDescription = "Delete permanently", tint = StatusCoral)
+                            }
                         }
-                        IconButton(
-                            onClick = { pendingPermanentDelete = file },
-                            modifier = Modifier.testTag("delete_perm_${file.id}")
-                        ) {
-                            Icon(Icons.Filled.DeleteForever, contentDescription = "Delete permanently", tint = StatusCoral)
+                        if (index < trashedFiles.lastIndex) {
+                            LiquidDivider()
                         }
                     }
                 }
@@ -394,29 +482,31 @@ fun TrashScreen(
     }
 
     pendingPermanentDelete?.let { target ->
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { pendingPermanentDelete = null },
-            title = { Text("Delete Permanently?") },
-            text = {
-                Text(
-                    "This will remove '${target.name}' from Telegrive and delete the underlying message from your private Telegram channel. This action cannot be undone."
-                )
+            title = { Text("Delete Permanently?", style = MaterialTheme.typography.titleLarge) },
+            dismissButton = {
+                LiquidSecondaryButton(onClick = { pendingPermanentDelete = null }) { Text("Cancel") }
             },
             confirmButton = {
-                Button(
+                LiquidPrimaryButton(
                     onClick = {
                         onDeletePermanently(target.id)
                         pendingPermanentDelete = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = StatusCoral),
+                    containerColor = StatusCoral,
+                    contentColor = Color(0xFF1F0606),
                     modifier = Modifier.testTag("confirm_permanent_delete_button")
                 ) {
                     Text("Delete Forever")
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingPermanentDelete = null }) { Text("Cancel") }
             }
-        )
+        ) {
+            Text(
+                text = "This will remove '${target.name}' from Telegrive and delete the underlying file from your private cloud. This action cannot be undone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

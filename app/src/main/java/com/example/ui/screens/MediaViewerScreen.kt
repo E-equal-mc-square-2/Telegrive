@@ -8,43 +8,48 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.NavigateBefore
-import androidx.compose.material.icons.automirrored.filled.NavigateNext
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.NavigateBefore
+import androidx.compose.material.icons.automirrored.rounded.NavigateNext
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -74,6 +80,16 @@ import androidx.media3.ui.PlayerView
 import com.example.data.local.CloudFileEntity
 import com.example.domain.model.FileCategory
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidDivider
+import com.example.ui.components.LiquidGlassDialog
+import com.example.ui.components.LiquidPrimaryButton
+import com.example.ui.components.LiquidSecondaryButton
+import com.example.ui.components.LiquidSectionContainer
+import com.example.ui.components.isDarkGlassTheme
+import com.example.ui.theme.AlabasterLavender
+import com.example.ui.theme.MonoCodeStyle
+import com.example.ui.theme.StatusCoral
+import com.example.ui.theme.VoidSurface
 import com.example.ui.util.Formatters
 import kotlinx.coroutines.delay
 import java.io.File
@@ -92,54 +108,81 @@ fun MediaViewerScreen(
     BackHandler { onClose() }
 
     var showInfoSheet by remember { mutableStateOf(false) }
+    val dark = isDarkGlassTheme()
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets.safeDrawing,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = file.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onClose, modifier = Modifier.testTag("viewer_back_button")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    if (localFile != null) {
-                        IconButton(onClick = { onShare(localFile, file.mimeType) }) {
-                            Icon(Icons.Filled.Share, contentDescription = "Share")
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = if (dark) VoidSurface.copy(alpha = 0.78f) else AlabasterLavender.copy(alpha = 0.88f),
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    title = {
+                        Text(
+                            text = file.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onClose,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("viewer_back_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                         }
-                        IconButton(onClick = { onOpenExternal(localFile, file.mimeType) }) {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open with external app")
+                    },
+                    actions = {
+                        if (localFile != null) {
+                            IconButton(
+                                onClick = { onShare(localFile, file.mimeType) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = "Share")
+                            }
+                            IconButton(
+                                onClick = { onOpenExternal(localFile, file.mimeType) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open with external app")
+                            }
+                        }
+                        IconButton(
+                            onClick = { showInfoSheet = true },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Rounded.Info, contentDescription = "File details")
                         }
                     }
-                    IconButton(onClick = { showInfoSheet = true }) {
-                        Icon(Icons.Filled.Info, contentDescription = "File details")
-                    }
-                }
-            )
+                )
+                HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            }
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background),
+                .padding(innerPadding),
             contentAlignment = Alignment.Center
         ) {
             if (isLoading || localFile == null) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = if (file.isEncryptedClientSide) "Downloading & decrypting…" else "Loading from Telegram cloud…",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
+                GlassCard(shape = RoundedCornerShape(22.dp)) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(12.dp)) {
+                        CircularProgressIndicator(strokeWidth = 2.5.dp)
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = if (file.isEncryptedClientSide) "Downloading & decrypting…" else "Loading from cloud…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             } else {
                 val ext = file.name.substringAfterLast('.', "").lowercase()
@@ -150,16 +193,19 @@ fun MediaViewerScreen(
                     ext == "pdf" || file.mimeType.equals("application/pdf", ignoreCase = true) -> PdfPageViewer(localFile)
                     file.mimeType.startsWith("text/") || ext in setOf("txt", "md", "json", "csv", "log") -> TextDocumentViewer(localFile)
                     else -> {
-                        GlassCard(modifier = Modifier.padding(24.dp)) {
-                            Text("Preview not built-in for .${ext.ifBlank { "bin" }}", style = MaterialTheme.typography.titleMedium)
+                        GlassCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.padding(24.dp)) {
+                            Text(
+                                text = "Preview not built-in for .${ext.ifBlank { "bin" }}",
+                                style = MaterialTheme.typography.titleMedium
+                            )
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = "Use Open With External App or Share to view this file in a dedicated viewer.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(Modifier.height(12.dp))
-                            OutlinedButton(onClick = { onOpenExternal(localFile, file.mimeType) }) {
+                            Spacer(Modifier.height(14.dp))
+                            LiquidSecondaryButton(onClick = { onOpenExternal(localFile, file.mimeType) }) {
                                 Text("Open With External App")
                             }
                         }
@@ -170,36 +216,60 @@ fun MediaViewerScreen(
     }
 
     if (showInfoSheet) {
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { showInfoSheet = false },
-            title = { Text("File Details") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    DetailRow("Name", file.name)
-                    DetailRow("Type", file.mimeType)
-                    DetailRow("Size", Formatters.formatBytes(file.sizeBytes))
-                    DetailRow("Created", Formatters.formatDateTime(file.createdAtMs))
-                    DetailRow("Modified", Formatters.formatDateTime(file.modifiedAtMs))
-                    DetailRow("Album", file.albumName ?: "—")
-                    DetailRow("Offline", if (file.isDownloadedOffline) "Downloaded locally" else "Cloud-indexed only")
-                    DetailRow("Encryption", if (file.isEncryptedClientSide) "AES-256-GCM Client-Side" else "Telegram MTProto Cloud")
-                    DetailRow("Telegram Msg ID", file.telegramMessageId?.toString() ?: "Pending sync")
-                    DetailRow("SHA-256", file.sha256Hash?.take(16)?.plus("…") ?: "—")
-                }
-            },
+            title = { Text("File Details", style = MaterialTheme.typography.titleLarge) },
             confirmButton = {
-                TextButton(onClick = { showInfoSheet = false }) { Text("Close") }
+                LiquidPrimaryButton(onClick = { showInfoSheet = false }) { Text("Close") }
             }
-        )
+        ) {
+            LiquidSectionContainer {
+                DetailRow("Name", file.name)
+                LiquidDivider()
+                DetailRow("Type", file.mimeType)
+                LiquidDivider()
+                DetailRow("Size", Formatters.formatBytes(file.sizeBytes))
+                LiquidDivider()
+                DetailRow("Created", Formatters.formatDateTime(file.createdAtMs))
+                LiquidDivider()
+                DetailRow("Modified", Formatters.formatDateTime(file.modifiedAtMs))
+                LiquidDivider()
+                DetailRow("Album", file.albumName ?: "—")
+                LiquidDivider()
+                DetailRow("Offline", if (file.isDownloadedOffline) "Downloaded locally" else "Cloud-indexed only")
+                LiquidDivider()
+                DetailRow("Encryption", if (file.isEncryptedClientSide) "AES-256-GCM Client-Side" else "Telegram MTProto Cloud")
+                LiquidDivider()
+                DetailRow("Cloud Msg ID", file.telegramMessageId?.toString() ?: "Pending sync", isMono = true)
+                LiquidDivider()
+                DetailRow("SHA-256", file.sha256Hash?.take(16)?.plus("…") ?: "—", isMono = true)
+            }
+        }
     }
 }
 
 @Composable
-private fun DetailRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun DetailRow(
+    label: String,
+    value: String,
+    isMono: Boolean = false
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
-        Text(value, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = value,
+            style = if (isMono) MonoCodeStyle else MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -212,7 +282,7 @@ private fun ZoomableImageViewer(file: File) {
     var offset by remember { mutableStateOf(Offset.Zero) }
 
     if (bitmap == null) {
-        Text("Could not decode image.", color = MaterialTheme.colorScheme.error)
+        Text("Could not decode image.", color = StatusCoral)
         return
     }
 
@@ -296,19 +366,34 @@ private fun ExoAudioPlayer(title: String, file: File) {
 
     GlassCard(
         highlighted = true,
+        shape = RoundedCornerShape(26.dp),
         modifier = Modifier
             .padding(24.dp)
             .fillMaxWidth()
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Icon(
-                Icons.Filled.AudioFile,
-                contentDescription = title,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(64.dp)
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                    .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(20.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AudioFile,
+                    contentDescription = title,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(16.dp))
             Slider(
                 value = (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f),
@@ -317,16 +402,17 @@ private fun ExoAudioPlayer(title: String, file: File) {
                 }
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("${positionMs / 1000}s", style = MaterialTheme.typography.labelSmall)
-                Text("${durationMs / 1000}s", style = MaterialTheme.typography.labelSmall)
+                Text("${positionMs / 1000}s", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${durationMs / 1000}s", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             FilledIconButton(
                 onClick = { if (player.isPlaying) player.pause() else player.play() },
+                shape = CircleShape,
                 modifier = Modifier.size(56.dp)
             ) {
                 Icon(
-                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play"
                 )
             }
@@ -374,42 +460,44 @@ private fun PdfPageViewer(file: File) {
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(14.dp),
             contentAlignment = Alignment.Center
         ) {
             pageBitmap?.let { bmp ->
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "PDF Page ${pageIndex + 1}",
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(16.dp)),
                     contentScale = ContentScale.Fit
                 )
-            } ?: Text("Unable to render PDF document.")
+            } ?: Text("Unable to render PDF document.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            OutlinedButton(
+            LiquidSecondaryButton(
                 onClick = { if (pageIndex > 0) pageIndex-- },
                 enabled = pageIndex > 0
             ) {
-                Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = null)
+                Icon(Icons.AutoMirrored.Rounded.NavigateBefore, contentDescription = null)
                 Text("Prev")
             }
             Text(
                 text = "Page ${pageIndex + 1} / ${pageCount.coerceAtLeast(1)}",
                 style = MaterialTheme.typography.labelLarge
             )
-            OutlinedButton(
+            LiquidSecondaryButton(
                 onClick = { if (pageIndex < pageCount - 1) pageIndex++ },
                 enabled = pageIndex < pageCount - 1
             ) {
                 Text("Next")
-                Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = null)
+                Icon(Icons.AutoMirrored.Rounded.NavigateNext, contentDescription = null)
             }
         }
     }
@@ -426,10 +514,12 @@ private fun TextDocumentViewer(file: File) {
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        Text(
-            text = textContent,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onBackground
-        )
+        GlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = textContent,
+                style = MonoCodeStyle,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }

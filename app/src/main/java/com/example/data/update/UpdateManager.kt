@@ -1,9 +1,9 @@
 package com.example.data.update
 
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Build
 import com.example.data.preferences.TelegrivePreferences
+import com.example.data.remote.BackendFunctionsClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,9 +18,14 @@ import java.io.File
 class UpdateManager(
     private val context: Context,
     private val preferences: TelegrivePreferences,
-    private val releaseRepo: GitHubReleaseRepository = GitHubReleaseRepository(),
+    private val backendClient: BackendFunctionsClient? = null,
+    private val releaseRepo: FirebaseUpdateRepository = FirebaseUpdateRepository(backendClient),
     private val verifier: ApkChecksumVerifier = ApkChecksumVerifier(context),
-    private val downloader: ApkDownloader = ApkDownloader(context, verifier),
+    private val downloader: ApkDownloader = ApkDownloader(
+        context = context,
+        verifier = verifier,
+        ticketResolver = { meta -> releaseRepo.resolveDownloadUrl(meta) }
+    ),
     private val installer: ApkInstaller = ApkInstaller(context)
 ) {
 
@@ -34,6 +39,27 @@ class UpdateManager(
 
     private var downloadJob: Job? = null
     private var stagedApkFile: File? = null
+
+    init {
+        scope.launch {
+            InstallResultBus.events.collect { event ->
+                when (event) {
+                    is PackageInstallEvent.Succeeded -> {
+                        stagedApkFile?.let { runCatching { it.delete() } }
+                        _updateState.value = UpdateState.UpToDate
+                    }
+                    is PackageInstallEvent.Failed -> {
+                        if (_updateState.value is UpdateState.InstallationPending) {
+                            _updateState.value = UpdateState.Failed(
+                                errorMessage = event.message,
+                                canRetry = true
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     val currentVersionCode: Int by lazy {
         try {
@@ -83,8 +109,10 @@ class UpdateManager(
             releaseRepo.fetchLatestMetadata().fold(
                 onSuccess = { metadata ->
                     _latestMetadata.value = metadata
-                    val isNewer = metadata.versionCode > currentVersionCode
-                    val isMandatory = metadata.mandatoryUpdate || currentVersionCode < metadata.minimumSupportedVersionCode
+                    val isNewer = metadata.updatesEnabled && metadata.versionCode > currentVersionCode
+                    val isMandatory = metadata.mandatoryUpdate ||
+                        (metadata.updatesEnabled && metadata.versionCode > currentVersionCode &&
+                            currentVersionCode < metadata.minimumSupportedVersionCode)
 
                     if (isNewer) {
                         _updateState.value = UpdateState.UpdateAvailable(
@@ -111,10 +139,12 @@ class UpdateManager(
     }
 
     fun startDownload() {
-        val metadata = _latestMetadata.value ?: return
+        val currentMeta = _latestMetadata.value ?: return
+        val mandatory = currentMeta.mandatoryUpdate || currentVersionCode < currentMeta.minimumSupportedVersionCode
+        val metadata = currentMeta.copy(mandatoryUpdate = mandatory)
         if (downloadJob?.isActive == true) return
 
-        _updateState.value = UpdateState.Downloading(metadata, 0f, 0L, 0L)
+        _updateState.value = UpdateState.Downloading(metadata, 0f, 0L, metadata.apkSizeBytes)
 
         downloadJob = scope.launch {
             val downloadResult = downloader.downloadApk(metadata) { progress, downloaded, total ->
@@ -142,7 +172,7 @@ class UpdateManager(
                 },
                 onFailure = { dErr ->
                     _updateState.value = UpdateState.Failed(
-                        errorMessage = "Download failed: ${dErr.localizedMessage}",
+                        errorMessage = dErr.localizedMessage ?: "Download failed.",
                         canRetry = true
                     )
                 }
@@ -182,9 +212,12 @@ class UpdateManager(
     }
 
     fun dismissUpdate() {
-        val current = _updateState.value
-        if (current is UpdateState.UpdateAvailable && current.metadata.mandatoryUpdate) {
-            return // Mandatory update cannot be dismissed
+        val meta = _latestMetadata.value
+        val isMandatory = meta?.mandatoryUpdate == true ||
+            (meta != null && meta.updatesEnabled && meta.versionCode > currentVersionCode &&
+                currentVersionCode < meta.minimumSupportedVersionCode)
+        if (isMandatory) {
+            return
         }
         _updateState.value = UpdateState.Idle
     }

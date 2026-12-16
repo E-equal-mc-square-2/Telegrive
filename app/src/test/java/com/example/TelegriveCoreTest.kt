@@ -334,6 +334,83 @@ class TelegriveCoreTest {
         assertEquals("Telegrive v1.0.1", parsed.releaseName)
         assertFalse(parsed.mandatoryUpdate)
     }
+
+    @Test
+    fun `installation id persists across calls`() {
+        val first = vault.getOrCreateInstallationId()
+        val second = vault.getOrCreateInstallationId()
+        assertTrue(first.startsWith("tgv_inst_"))
+        assertEquals(first, second)
+    }
+
+    @Test
+    fun `apk downloader resumes partial tmp file via HTTP 206 Range and verifies sha256`() = runBlocking {
+        val fullPayload = ("TELEGRIVE_APK_HEADER_" + "0123456789ABCDEF".repeat(256)).toByteArray()
+        val sha256 = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(fullPayload)
+            .joinToString("") { "%02x".format(it) }
+
+        val updatesDir = File(context.cacheDir, "telegrive_updates").apply { mkdirs() }
+        org.robolectric.shadows.ShadowStatFs.registerStats(context.cacheDir.path, 100_000, 100_000, 100_000)
+        File(updatesDir, "telegrive_v99999.apk").delete()
+        val partialSplit = 128
+        File(updatesDir, "telegrive_v99999.apk.tmp").writeBytes(fullPayload.copyOfRange(0, partialSplit))
+
+        var seenRangeHeader: String? = null
+        val server = java.net.ServerSocket(0)
+        val serverThread = Thread {
+            try {
+                server.accept().use { socket ->
+                    val reader = socket.getInputStream().bufferedReader()
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Range:", ignoreCase = true)) {
+                            seenRangeHeader = line.substringAfter(':').trim()
+                        }
+                    }
+                    val remaining = fullPayload.copyOfRange(partialSplit, fullPayload.size)
+                    val out = socket.getOutputStream()
+                    val headers = (
+                        "HTTP/1.1 206 Partial Content\r\n" +
+                            "Content-Type: application/vnd.android.package-archive\r\n" +
+                            "Content-Range: bytes $partialSplit-${fullPayload.size - 1}/${fullPayload.size}\r\n" +
+                            "Content-Length: ${remaining.size}\r\n" +
+                            "Connection: close\r\n\r\n"
+                        ).toByteArray()
+                    out.write(headers)
+                    out.write(remaining)
+                    out.flush()
+                }
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { server.close() }
+            }
+        }
+        serverThread.isDaemon = true
+        serverThread.start()
+
+        val verifier = com.example.data.update.ApkChecksumVerifier(context)
+        val downloader = com.example.data.update.ApkDownloader(context, verifier)
+        val metadata = com.example.data.update.UpdateMetadata(
+            version = "9.9.9",
+            versionCode = 99999,
+            releaseName = "Telegrive v9.9.9",
+            releaseNotes = "Resumable HTTP Range update verification",
+            downloadUrl = "http://127.0.0.1:${server.localPort}/Telegrive-v9.9.9.apk",
+            sha256 = sha256,
+            apkSizeBytes = fullPayload.size.toLong()
+        )
+
+        val resultFile = downloader.downloadApk(metadata) { _, _, _ -> }.getOrThrow()
+        assertEquals("bytes=$partialSplit-", seenRangeHeader)
+        assertEquals(fullPayload.size.toLong(), resultFile.length())
+        assertTrue(resultFile.readBytes().contentEquals(fullPayload))
+        assertEquals(sha256, verifier.calculateSha256(resultFile))
+        serverThread.join(1000)
+        resultFile.delete()
+        Unit
+    }
 }
 
 private class FakeTestTelegramGateway : TelegramGateway {

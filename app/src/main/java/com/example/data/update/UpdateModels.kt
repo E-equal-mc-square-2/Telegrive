@@ -9,11 +9,14 @@ data class UpdateMetadata(
     val versionCode: Int,
     val releaseName: String,
     val releaseNotes: String,
-    val downloadUrl: String,
-    val sha256: String,
+    val downloadUrl: String = "",
+    val sha256: String = "",
     val mandatoryUpdate: Boolean = false,
     val minimumSupportedVersionCode: Int = 1,
-    val publishedAt: String = ""
+    val publishedAt: String = "",
+    val releaseId: String = "",
+    val apkSizeBytes: Long = 0L,
+    val updatesEnabled: Boolean = true
 )
 
 sealed interface UpdateState {

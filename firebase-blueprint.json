@@ -1,0 +1,318 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted owner/admin registry provisioned via Firebase Admin SDK.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "email": { "type": "string", "description": "Verified owner email address." },
+        "role": { "type": "string", "enum": ["owner"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "active", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with installation & Telegram identity binding.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "owner"] },
+        "installationId": { "type": "string" },
+        "telegramUserId": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "AppRelease": {
+      "title": "AppRelease",
+      "description": "Telegrive APK release record stored in Private Telegram Update Channel.",
+      "type": "object",
+      "properties": {
+        "versionName": { "type": "string" },
+        "versionCode": { "type": "integer" },
+        "releaseName": { "type": "string" },
+        "releaseNotes": { "type": "string" },
+        "channel": { "type": "string", "enum": ["production", "beta"] },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "uploading",
+            "validating",
+            "queued_for_telegram",
+            "publishing",
+            "published",
+            "disabled",
+            "upload_failed",
+            "validation_failed",
+            "transfer_failed"
+          ]
+        },
+        "sourceType": { "type": "string", "enum": ["android_app", "telegram_bot"] },
+        "apkFileName": { "type": "string" },
+        "apkSizeBytes": { "type": "integer" },
+        "apkSha256": { "type": "string" },
+        "packageName": { "type": "string" },
+        "signingCertSha256": { "type": "string" },
+        "mandatoryUpdate": { "type": "boolean" },
+        "minimumSupportedVersionCode": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "stagingStoragePath": { "type": "string" },
+        "telegramChannelId": { "type": "string" },
+        "telegramMessageId": { "type": "integer" },
+        "telegramFileId": { "type": "string" },
+        "telegramFileUniqueId": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "failureReason": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "versionName",
+        "versionCode",
+        "releaseName",
+        "releaseNotes",
+        "channel",
+        "status",
+        "sourceType",
+        "apkFileName",
+        "apkSizeBytes",
+        "apkSha256",
+        "packageName",
+        "mandatoryUpdate",
+        "minimumSupportedVersionCode",
+        "enabled",
+        "idempotencyKey",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Active release pointer and system update settings.",
+      "type": "object",
+      "properties": {
+        "latestReleaseId": { "type": "string" },
+        "latestVersionName": { "type": "string" },
+        "latestVersionCode": { "type": "integer" },
+        "minimumSupportedVersionCode": { "type": "integer" },
+        "mandatoryUpdate": { "type": "boolean" },
+        "updatesEnabled": { "type": "boolean" },
+        "relayBaseUrl": { "type": "string" },
+        "telegramChannelId": { "type": "string" },
+        "telegramBotUsername": { "type": "string" },
+        "stagingMaxBytes": { "type": "integer" },
+        "ticketTtlSeconds": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "latestReleaseId",
+        "latestVersionName",
+        "latestVersionCode",
+        "minimumSupportedVersionCode",
+        "mandatoryUpdate",
+        "updatesEnabled",
+        "relayBaseUrl",
+        "telegramChannelId",
+        "telegramBotUsername",
+        "stagingMaxBytes",
+        "ticketTtlSeconds",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "LicenseRecord": {
+      "title": "LicenseRecord",
+      "description": "Hashed premium license key & Ed25519 issuance state.",
+      "type": "object",
+      "properties": {
+        "keyHash": { "type": "string" },
+        "keyPrefix": { "type": "string" },
+        "planId": { "type": "string" },
+        "planName": { "type": "string" },
+        "planType": { "type": "string", "enum": ["MONTHLY", "YEARLY", "CUSTOM"] },
+        "quotaBytes": { "type": "integer" },
+        "durationDays": { "type": "integer" },
+        "fixedExpiresAtEpochMs": { "type": "integer" },
+        "status": {
+          "type": "string",
+          "enum": ["generated", "unused", "active", "expired", "revoked", "locked"]
+        },
+        "assignedUid": { "type": "string" },
+        "boundTelegramUserId": { "type": "integer" },
+        "boundInstallationId": { "type": "string" },
+        "issuedCertificateId": { "type": "string" },
+        "signedCertificateToken": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "rejected", "refunded"] },
+        "paymentAmountMmk": { "type": "integer" },
+        "note": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "activatedAt": { "type": "string", "format": "date-time" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "keyHash",
+        "keyPrefix",
+        "planId",
+        "planName",
+        "planType",
+        "quotaBytes",
+        "durationDays",
+        "fixedExpiresAtEpochMs",
+        "status",
+        "boundTelegramUserId",
+        "paymentStatus",
+        "paymentAmountMmk",
+        "note",
+        "createdByUid",
+        "createdAt",
+        "expiresAtEpochMs",
+        "updatedAt"
+      ]
+    },
+    "CustomerRecord": {
+      "title": "CustomerRecord",
+      "description": "Customer subscription, Telegram account, and manual Telegram payment status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "telegramUserId": { "type": "integer" },
+        "telegramUsername": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "activeLicenseId": { "type": "string" },
+        "activePlanName": { "type": "string" },
+        "licenseStatus": { "type": "string" },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "rejected", "refunded"] },
+        "totalPaidMmk": { "type": "integer" },
+        "notes": { "type": "string" },
+        "lastDeviceInstallationId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "telegramUserId",
+        "telegramUsername",
+        "displayName",
+        "email",
+        "activePlanName",
+        "licenseStatus",
+        "paymentStatus",
+        "totalPaidMmk",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReleaseJob": {
+      "title": "ReleaseJob",
+      "description": "Background Telegram transfer & validation job for APK releases.",
+      "type": "object",
+      "properties": {
+        "releaseId": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["android_app", "telegram_bot"] },
+        "status": {
+          "type": "string",
+          "enum": ["queued", "downloading_staging", "validating_apk", "uploading_telegram", "completed", "failed"]
+        },
+        "attemptCount": { "type": "integer" },
+        "idempotencyKey": { "type": "string" },
+        "stagingStoragePath": { "type": "string" },
+        "telegramMessageId": { "type": "integer" },
+        "telegramFileId": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "releaseId",
+        "sourceType",
+        "status",
+        "attemptCount",
+        "idempotencyKey",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLogEntry": {
+      "title": "AuditLogEntry",
+      "description": "Immutable backend audit trail for owner, release, license, and security actions.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "category": { "type": "string", "enum": ["auth", "release", "license", "customer", "telegram", "security", "system"] },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "severity": { "type": "string", "enum": ["info", "warning", "error"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "category", "targetId", "summary", "severity", "createdAt"]
+    },
+    "DownloadTicketRecord": {
+      "title": "DownloadTicketRecord",
+      "description": "Server-issued short-lived ticket log (Admin SDK only).",
+      "type": "object",
+      "properties": {
+        "releaseId": { "type": "string" },
+        "expiresAtEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["releaseId", "expiresAtEpochMs", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted owner directory. Admin SDK writes only."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile and installation identity."
+    },
+    "/releases/{releaseId}": {
+      "schema": { "$ref": "#/entities/AppRelease" },
+      "description": "Telegrive APK release metadata and Telegram channel pointers."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppUpdateConfig" },
+      "description": "Global active release configuration document (appConfig/current)."
+    },
+    "/licenses/{licenseId}": {
+      "schema": { "$ref": "#/entities/LicenseRecord" },
+      "description": "Hashed premium license keys and issuance records."
+    },
+    "/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/CustomerRecord" },
+      "description": "Customer subscription and payment verification status."
+    },
+    "/releaseJobs/{jobId}": {
+      "schema": { "$ref": "#/entities/ReleaseJob" },
+      "description": "APK staging and Telegram channel upload job queue."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogEntry" },
+      "description": "Backend audit logs for Owner Control Center."
+    },
+    "/downloadTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/DownloadTicketRecord" },
+      "description": "Server-only signed download ticket audit records."
+    }
+  }
+}

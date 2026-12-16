@@ -43,7 +43,7 @@ private val TelegriveLightColorScheme = lightColorScheme(
     onPrimaryContainer = DeepVioletText,
     secondary = VioletSecondary,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE6DFFF),
+    secondaryContainer = Color(0xFFE7E2FF),
     onSecondaryContainer = DeepVioletText,
     tertiary = SoftPurplePrimary,
     onTertiary = DeepVioletText,
@@ -53,18 +53,22 @@ private val TelegriveLightColorScheme = lightColorScheme(
     onSurface = DeepVioletText,
     surfaceVariant = LightElevatedSurface,
     onSurfaceVariant = MutedSlateText,
-    outline = Color(0x336D28D9),
-    outlineVariant = Color(0x1F161124),
+    surfaceContainerLowest = AlabasterLavender,
+    surfaceContainerLow = Color(0xFFFAF9FE),
+    surfaceContainer = LightCardSurface,
+    surfaceContainerHigh = LightElevatedSurface,
+    outline = Color(0x225E3AE2),
+    outlineVariant = Color(0x14151223),
     error = Color(0xFFDC2626),
     onError = Color.White,
 )
 
 val TelegriveShapes = Shapes(
-    extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
     large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp)
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
 @Composable

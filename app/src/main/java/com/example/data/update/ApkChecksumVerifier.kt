@@ -113,4 +113,15 @@ class ApkChecksumVerifier(private val context: Context) {
             }
         }
     }
+
+    fun extractSigningCertSha256(archiveInfo: PackageInfo): String {
+        val rawCertBytes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            archiveInfo.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
+        } else {
+            @Suppress("DEPRECATION")
+            archiveInfo.signatures?.firstOrNull()?.toByteArray()
+        } ?: return ""
+        val digest = MessageDigest.getInstance("SHA-256").digest(rawCertBytes)
+        return digest.joinToString("") { "%02x".format(it) }
+    }
 }

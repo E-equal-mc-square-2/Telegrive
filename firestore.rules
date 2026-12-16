@@ -1,0 +1,259 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // Never trust unverified emails or arbitrary client fields.
+    // Owner access requires either a trusted /admins/{uid} document written by Admin SDK
+    // OR an Admin SDK-signed custom claim { owner: true } with verified email.
+    function isOwner() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.owner == true && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.email is string && data.email.size() <= 320 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+             data.role in ['user', 'owner'] &&
+             (!('installationId' in data) || (data.installationId is string && data.installationId.size() <= 128)) &&
+             (!('telegramUserId' in data) || data.telegramUserId is int) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRelease(data) {
+      return data.versionName is string && data.versionName.size() >= 1 && data.versionName.size() <= 32 &&
+             data.versionCode is int && data.versionCode > 0 &&
+             data.releaseName is string && data.releaseName.size() >= 1 && data.releaseName.size() <= 120 &&
+             data.releaseNotes is string && data.releaseNotes.size() <= 8000 &&
+             data.channel in ['production', 'beta'] &&
+             data.status in [
+               'draft', 'uploading', 'validating', 'queued_for_telegram',
+               'publishing', 'published', 'disabled',
+               'upload_failed', 'validation_failed', 'transfer_failed'
+             ] &&
+             data.sourceType in ['android_app', 'telegram_bot'] &&
+             data.apkFileName is string && data.apkFileName.size() >= 1 && data.apkFileName.size() <= 180 &&
+             data.apkSizeBytes is int && data.apkSizeBytes >= 0 && data.apkSizeBytes <= 262144000 &&
+             data.apkSha256 is string && data.apkSha256.size() <= 64 &&
+             data.packageName == 'com.telegrive.mm.app' &&
+             (!('signingCertSha256' in data) || (data.signingCertSha256 is string && data.signingCertSha256.size() <= 128)) &&
+             data.mandatoryUpdate is bool &&
+             data.minimumSupportedVersionCode is int && data.minimumSupportedVersionCode >= 1 &&
+             data.enabled is bool &&
+             (!('stagingStoragePath' in data) || (data.stagingStoragePath is string && data.stagingStoragePath.size() <= 512)) &&
+             (!('telegramChannelId' in data) || (data.telegramChannelId is string && data.telegramChannelId.size() <= 64)) &&
+             (!('telegramMessageId' in data) || data.telegramMessageId is int) &&
+             (!('telegramFileId' in data) || (data.telegramFileId is string && data.telegramFileId.size() <= 256)) &&
+             (!('telegramFileUniqueId' in data) || (data.telegramFileUniqueId is string && data.telegramFileUniqueId.size() <= 128)) &&
+             data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 128 &&
+             (!('failureReason' in data) || (data.failureReason is string && data.failureReason.size() <= 1000)) &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt) &&
+             (!('publishedAt' in data) || isValidTimestamp(data.publishedAt));
+    }
+
+    function isValidAppConfig(data) {
+      return data.latestReleaseId is string && data.latestReleaseId.size() <= 128 &&
+             data.latestVersionName is string && data.latestVersionName.size() <= 32 &&
+             data.latestVersionCode is int && data.latestVersionCode >= 0 &&
+             data.minimumSupportedVersionCode is int && data.minimumSupportedVersionCode >= 1 &&
+             data.mandatoryUpdate is bool &&
+             data.updatesEnabled is bool &&
+             data.relayBaseUrl is string && data.relayBaseUrl.size() <= 500 &&
+             data.telegramChannelId is string && data.telegramChannelId.size() <= 64 &&
+             data.telegramBotUsername is string && data.telegramBotUsername.size() <= 64 &&
+             data.stagingMaxBytes is int && data.stagingMaxBytes > 0 && data.stagingMaxBytes <= 314572800 &&
+             data.ticketTtlSeconds is int && data.ticketTtlSeconds >= 30 && data.ticketTtlSeconds <= 900 &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLicense(data) {
+      return data.keyHash is string && data.keyHash.size() == 64 &&
+             data.keyPrefix is string && data.keyPrefix.size() >= 6 && data.keyPrefix.size() <= 40 &&
+             data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 64 &&
+             data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 120 &&
+             data.planType in ['MONTHLY', 'YEARLY', 'CUSTOM'] &&
+             data.quotaBytes is int && data.quotaBytes > 0 &&
+             data.durationDays is int && data.durationDays >= 0 && data.durationDays <= 36500 &&
+             data.fixedExpiresAtEpochMs is int && data.fixedExpiresAtEpochMs >= 0 &&
+             data.status in ['generated', 'unused', 'active', 'expired', 'revoked', 'locked'] &&
+             (!('assignedUid' in data) || (data.assignedUid is string && data.assignedUid.size() <= 128)) &&
+             data.boundTelegramUserId is int &&
+             (!('boundInstallationId' in data) || (data.boundInstallationId is string && data.boundInstallationId.size() <= 128)) &&
+             (!('issuedCertificateId' in data) || (data.issuedCertificateId is string && data.issuedCertificateId.size() <= 64)) &&
+             (!('signedCertificateToken' in data) || (data.signedCertificateToken is string && data.signedCertificateToken.size() <= 4096)) &&
+             data.paymentStatus in ['pending', 'paid', 'rejected', 'refunded'] &&
+             data.paymentAmountMmk is int && data.paymentAmountMmk >= 0 &&
+             data.note is string && data.note.size() <= 500 &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             (!('activatedAt' in data) || isValidTimestamp(data.activatedAt)) &&
+             data.expiresAtEpochMs is int && data.expiresAtEpochMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // 1. Admins: readable by self only, written exclusively by Admin SDK / Cloud Functions
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list, create, update, delete: if false;
+    }
+
+    // 2. Users: isolated per authenticated userId; clients cannot self-escalate role
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isOwner());
+      allow list: if isOwner();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().role == 'user' &&
+                       incoming().keys().hasAll(['userId', 'email', 'displayName', 'role', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'displayName', 'role', 'installationId', 'telegramUserId', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (request.auth.uid == userId &&
+                          incoming().role == existing().role &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'installationId', 'telegramUserId', 'updatedAt']))
+                         ||
+                         isOwner()
+                       );
+
+      allow delete: if isOwner();
+    }
+
+    // 3. App Config: signed-in users can read current config; only Owner can update
+    match /appConfig/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isOwner();
+      allow create, update: if isOwner() &&
+                               isValidId(configId) &&
+                               incoming().keys().hasAll([
+                                 'latestReleaseId', 'latestVersionName', 'latestVersionCode',
+                                 'minimumSupportedVersionCode', 'mandatoryUpdate', 'updatesEnabled',
+                                 'relayBaseUrl', 'telegramChannelId', 'telegramBotUsername',
+                                 'stagingMaxBytes', 'ticketTtlSeconds', 'updatedByUid', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'latestReleaseId', 'latestVersionName', 'latestVersionCode',
+                                 'minimumSupportedVersionCode', 'mandatoryUpdate', 'updatesEnabled',
+                                 'relayBaseUrl', 'telegramChannelId', 'telegramBotUsername',
+                                 'stagingMaxBytes', 'ticketTtlSeconds', 'updatedByUid', 'updatedAt'
+                               ]) &&
+                               isValidAppConfig(incoming());
+      allow delete: if false;
+    }
+
+    // 4. Releases: Owner-only read/list/write; non-owners get update metadata via Cloud Function
+    match /releases/{releaseId} {
+      allow get: if isOwner() && isValidId(releaseId);
+      allow list: if isOwner();
+
+      allow create: if isOwner() &&
+                       isValidId(releaseId) &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'versionName', 'versionCode', 'releaseName', 'releaseNotes',
+                         'channel', 'status', 'sourceType', 'apkFileName', 'apkSizeBytes',
+                         'apkSha256', 'packageName', 'mandatoryUpdate',
+                         'minimumSupportedVersionCode', 'enabled', 'idempotencyKey',
+                         'createdByUid', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'versionName', 'versionCode', 'releaseName', 'releaseNotes',
+                         'channel', 'status', 'sourceType', 'apkFileName', 'apkSizeBytes',
+                         'apkSha256', 'packageName', 'signingCertSha256', 'mandatoryUpdate',
+                         'minimumSupportedVersionCode', 'enabled', 'stagingStoragePath',
+                         'telegramChannelId', 'telegramMessageId', 'telegramFileId',
+                         'telegramFileUniqueId', 'idempotencyKey', 'failureReason',
+                         'createdByUid', 'createdAt', 'updatedAt', 'publishedAt'
+                       ]) &&
+                       isValidRelease(incoming());
+
+      allow update: if isOwner() &&
+                       isValidId(releaseId) &&
+                       isValidRelease(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'releaseName', 'releaseNotes', 'channel', 'status',
+                         'apkSha256', 'signingCertSha256', 'mandatoryUpdate',
+                         'minimumSupportedVersionCode', 'enabled', 'stagingStoragePath',
+                         'telegramChannelId', 'telegramMessageId', 'telegramFileId',
+                         'telegramFileUniqueId', 'failureReason', 'updatedAt', 'publishedAt'
+                       ]);
+
+      allow delete: if false;
+    }
+
+    // 5. Licenses: strictly Owner read/list; all key generation/mutation via Cloud Functions Admin SDK
+    match /licenses/{licenseId} {
+      allow get: if isOwner() && isValidId(licenseId);
+      allow list: if isOwner();
+      allow create, update, delete: if false;
+    }
+
+    // 6. Customers: customer reads own record only; Owner reads/lists all; writes via Cloud Functions
+    match /customers/{customerId} {
+      allow get: if isSignedIn() && isValidId(customerId) && (request.auth.uid == customerId || isOwner());
+      allow list: if isOwner();
+      allow create, update, delete: if false;
+    }
+
+    // 7. Release Jobs: Owner read/list only; background Cloud Functions write via Admin SDK
+    match /releaseJobs/{jobId} {
+      allow get: if isOwner() && isValidId(jobId);
+      allow list: if isOwner();
+      allow create, update, delete: if false;
+    }
+
+    // 8. Audit Logs: Owner read/list only; append-only by Cloud Functions
+    match /auditLogs/{logId} {
+      allow get: if isOwner() && isValidId(logId);
+      allow list: if isOwner();
+      allow create, update, delete: if false;
+    }
+
+    // 9. Download Tickets: strictly server-only
+    match /downloadTickets/{ticketId} {
+      allow read, write: if false;
+    }
+  }
+}

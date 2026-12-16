@@ -1,0 +1,23 @@
+{
+  "name": "telegrive-firebase-functions",
+  "version": "1.0.0",
+  "description": "Firebase Cloud Functions backend for Telegrive Owner Control Center, Updates, Telegram Storage, and Ed25519 Licensing",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "lint": "tsc --noEmit",
+    "build": "tsc",
+    "test": "tsc && node --test lib/cryptoUtils.test.js",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.3.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.19",
+    "typescript": "^5.7.3"
+  }
+}

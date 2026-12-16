@@ -118,6 +118,16 @@ class LicenseRepository(private val vault: SecureVaultStorage) {
         vault.saveLicenseJson(null)
     }
 
+    fun markLicenseRevokedRemotely(licenseId: String) {
+        if (licenseId.isBlank()) return
+        _revokedIds.value = _revokedIds.value + licenseId
+    }
+
+    fun unmarkLicenseRevokedRemotely(licenseId: String) {
+        if (licenseId.isBlank()) return
+        _revokedIds.value = _revokedIds.value - licenseId
+    }
+
     private fun persistActiveCertificate(cert: SignedLicenseCertificate) {
         _currentCertificate.value = cert
         vault.saveLicenseJson(json.encodeToString(cert))

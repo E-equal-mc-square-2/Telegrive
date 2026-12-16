@@ -17,3 +17,11 @@ local.properties
 .env
 debug.keystore
 .android-preview/
+*-debug.log
+firebase-debug.log
+firestore-debug.log
+firebase-functions/node_modules/
+firebase-functions/lib/
+relay-service/node_modules/
+relay-service/dist/
+relay-cache/

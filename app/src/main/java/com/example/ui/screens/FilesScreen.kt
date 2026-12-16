@@ -5,6 +5,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,38 +27,35 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,11 +77,22 @@ import com.example.domain.model.SortField
 import com.example.domain.model.SortOption
 import com.example.domain.model.TelegriveConstants
 import com.example.domain.model.ViewLayoutMode
-import com.example.ui.components.CloudFileRow
+import com.example.ui.components.CloudFileRowItem
 import com.example.ui.components.EmptyCloudState
 import com.example.ui.components.FolderRowCard
+import com.example.ui.components.FolderRowItem
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidDivider
+import com.example.ui.components.LiquidGlassDialog
+import com.example.ui.components.LiquidPrimaryButton
+import com.example.ui.components.LiquidSearchBar
+import com.example.ui.components.LiquidSecondaryButton
+import com.example.ui.components.LiquidSectionContainer
+import com.example.ui.components.LiquidSectionHeader
+import com.example.ui.components.LiquidTextField
 import com.example.ui.components.categoryIcon
+import com.example.ui.components.isDarkGlassTheme
+import com.example.ui.theme.StatusCoral
 import com.example.ui.util.Formatters
 
 @Composable
@@ -110,9 +126,9 @@ fun FilesScreen(
     val currentFolder = folders.firstOrNull { it.id == currentFolderId }
     val isInSubfolder = currentFolderId != TelegriveConstants.ROOT_FOLDER_ID && currentFolder != null
 
-    if (isInSubfolder) {
+    if (isInSubfolder && currentFolder != null) {
         BackHandler {
-            onOpenFolder(currentFolder!!.parentId.ifBlank { TelegriveConstants.ROOT_FOLDER_ID })
+            onOpenFolder(currentFolder.parentId.ifBlank { TelegriveConstants.ROOT_FOLDER_ID })
         }
     }
 
@@ -121,7 +137,7 @@ fun FilesScreen(
     var showUploadMenu by remember { mutableStateOf(false) }
     var fileForOptions by remember { mutableStateOf<CloudFileEntity?>(null) }
     var fileToRename by remember { mutableStateOf<CloudFileEntity?>(null) }
-    var folderPickerMode by remember { mutableStateOf<String?>(null) } // "MOVE" or "COPY"
+    var folderPickerMode by remember { mutableStateOf<String?>(null) }
 
     val docPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
@@ -160,15 +176,22 @@ fun FilesScreen(
         }
     }
 
+    val dark = isDarkGlassTheme()
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color.Transparent,
         floatingActionButton = {
             Box {
                 FloatingActionButton(
                     onClick = { showUploadMenu = true },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
                     modifier = Modifier.testTag("files_add_fab")
                 ) {
-                    Icon(Icons.Filled.Add, contentDescription = "Upload or New Folder")
+                    Icon(Icons.Rounded.Add, contentDescription = "Upload or New Folder")
                 }
                 DropdownMenu(
                     expanded = showUploadMenu,
@@ -176,7 +199,7 @@ fun FilesScreen(
                 ) {
                     DropdownMenuItem(
                         text = { Text("Upload Files") },
-                        leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
                         onClick = {
                             showUploadMenu = false
                             docPicker.launch(arrayOf("*/*"))
@@ -184,7 +207,7 @@ fun FilesScreen(
                     )
                     DropdownMenuItem(
                         text = { Text("Upload Photos / Videos") },
-                        leadingIcon = { Icon(Icons.Filled.GridView, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Rounded.GridView, contentDescription = null) },
                         onClick = {
                             showUploadMenu = false
                             photoPicker.launch(
@@ -194,7 +217,7 @@ fun FilesScreen(
                     )
                     DropdownMenuItem(
                         text = { Text("Create Folder") },
-                        leadingIcon = { Icon(Icons.Filled.CreateNewFolder, contentDescription = null) },
+                        leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
                         onClick = {
                             showUploadMenu = false
                             showNewFolderDialog = true
@@ -210,29 +233,51 @@ fun FilesScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
-            // Folder Header or Multi-Select Batch Bar
+            Spacer(Modifier.height(8.dp))
+
             if (selectedFileIds.isNotEmpty()) {
-                GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
+                GlassCard(
+                    highlighted = true,
+                    shape = RoundedCornerShape(18.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onClearSelection) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear selection")
+                            IconButton(
+                                onClick = onClearSelection,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear selection")
                             }
                             Text("${selectedFileIds.size} selected", style = MaterialTheme.typography.titleMedium)
                         }
                         Row {
-                            IconButton(onClick = { folderPickerMode = "MOVE" }) {
-                                Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = "Move selected")
+                            IconButton(
+                                onClick = { folderPickerMode = "MOVE" },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = "Move selected")
                             }
-                            IconButton(onClick = { folderPickerMode = "COPY" }) {
-                                Icon(Icons.Filled.ContentCopy, contentDescription = "Copy selected")
+                            IconButton(
+                                onClick = { folderPickerMode = "COPY" },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy selected")
                             }
-                            IconButton(onClick = { onTrashFiles(selectedFileIds.toList()) }) {
-                                Icon(Icons.Filled.DeleteOutline, contentDescription = "Move to Trash")
+                            IconButton(
+                                onClick = { onTrashFiles(selectedFileIds.toList()) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Move to Trash",
+                                    tint = StatusCoral
+                                )
                             }
                         }
                     }
@@ -243,23 +288,30 @@ fun FilesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isInSubfolder) {
-                        IconButton(onClick = {
-                            onOpenFolder(currentFolder!!.parentId.ifBlank { TelegriveConstants.ROOT_FOLDER_ID })
-                        }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Parent folder")
+                    if (isInSubfolder && currentFolder != null) {
+                        IconButton(
+                            onClick = {
+                                onOpenFolder(currentFolder.parentId.ifBlank { TelegriveConstants.ROOT_FOLDER_ID })
+                            },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Parent folder")
                         }
                     }
                     Text(
                         text = currentFolder?.name ?: "My Cloud Drive",
                         style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort files")
+                        IconButton(
+                            onClick = { showSortMenu = true },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort files")
                         }
                         DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                             SortField.entries.forEach { field ->
@@ -273,27 +325,29 @@ fun FilesScreen(
                             }
                         }
                     }
-                    IconButton(onClick = onToggleLayoutMode) {
+                    IconButton(
+                        onClick = onToggleLayoutMode,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
                         Icon(
-                            imageVector = if (layoutMode == ViewLayoutMode.LIST) Icons.Filled.GridView else Icons.AutoMirrored.Filled.ViewList,
+                            imageVector = if (layoutMode == ViewLayoutMode.LIST) Icons.Rounded.GridView else Icons.AutoMirrored.Rounded.ViewList,
                             contentDescription = "Toggle Grid or List"
                         )
                     }
                 }
             }
 
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Search files & folders…") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("files_search_input")
+            Spacer(modifier = Modifier.height(6.dp))
+
+            LiquidSearchBar(
+                query = searchQuery,
+                onQueryChange = onSearchChange,
+                inputTestTag = "files_search_input",
+                placeholder = "Search files & folders…",
+                modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier
@@ -301,21 +355,23 @@ fun FilesScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilterChip(
+                LiquidCategoryPill(
+                    label = "All",
                     selected = selectedCategory == null,
-                    onClick = { onCategoryChange(null) },
-                    label = { Text("All") }
+                    dark = dark,
+                    onClick = { onCategoryChange(null) }
                 )
                 FileCategory.entries.forEach { cat ->
-                    FilterChip(
+                    LiquidCategoryPill(
+                        label = cat.label,
                         selected = selectedCategory == cat,
-                        onClick = { onCategoryChange(if (selectedCategory == cat) null else cat) },
-                        label = { Text(cat.label) }
+                        dark = dark,
+                        onClick = { onCategoryChange(if (selectedCategory == cat) null else cat) }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (visibleFolders.isEmpty() && visibleFiles.isEmpty()) {
                 EmptyCloudState(
@@ -327,7 +383,7 @@ fun FilesScreen(
                     columns = GridCells.Adaptive(minSize = 152.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 84.dp)
+                    contentPadding = PaddingValues(bottom = 92.dp)
                 ) {
                     items(visibleFolders, key = { it.id }) { folder ->
                         FolderRowCard(folder = folder, onClick = { onOpenFolder(folder.id) })
@@ -336,6 +392,7 @@ fun FilesScreen(
                         val selected = selectedFileIds.contains(file.id)
                         GlassCard(
                             highlighted = selected,
+                            shape = RoundedCornerShape(20.dp),
                             onClick = {
                                 if (selectedFileIds.isNotEmpty()) onToggleSelection(file.id) else onOpenFile(file)
                             }
@@ -345,27 +402,39 @@ fun FilesScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = categoryIcon(file.category),
-                                    contentDescription = file.name,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                IconButton(onClick = { fileForOptions = file }) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = "More options")
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = categoryIcon(file.category),
+                                        contentDescription = file.name,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { fileForOptions = file },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
                                 }
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = file.name,
                                 style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = Formatters.formatBytes(file.sizeBytes),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -373,25 +442,58 @@ fun FilesScreen(
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 84.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    contentPadding = PaddingValues(bottom = 92.dp)
                 ) {
-                    items(visibleFolders, key = { it.id }) { folder ->
-                        FolderRowCard(folder = folder, onClick = { onOpenFolder(folder.id) })
+                    if (visibleFolders.isNotEmpty()) {
+                        item {
+                            LiquidSectionHeader(title = "Folders")
+                            Spacer(Modifier.height(6.dp))
+                            LiquidSectionContainer {
+                                visibleFolders.forEachIndexed { index, folder ->
+                                    FolderRowItem(
+                                        folder = folder,
+                                        onClick = { onOpenFolder(folder.id) }
+                                    )
+                                    if (index < visibleFolders.lastIndex) {
+                                        LiquidDivider(insetStart = 72.dp)
+                                    }
+                                }
+                            }
+                        }
                     }
-                    items(visibleFiles, key = { it.id }) { file ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CloudFileRow(
-                                file = file,
-                                isSelected = selectedFileIds.contains(file.id),
-                                selectionMode = selectedFileIds.isNotEmpty(),
-                                onClick = { onOpenFile(file) },
-                                onToggleSelect = { onToggleSelection(file.id) },
-                                onToggleFavorite = { onToggleFavorite(file.id) },
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { fileForOptions = file }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "File options")
+                    if (visibleFiles.isNotEmpty()) {
+                        item {
+                            if (visibleFolders.isNotEmpty()) {
+                                LiquidSectionHeader(title = "Files")
+                                Spacer(Modifier.height(6.dp))
+                            }
+                            LiquidSectionContainer {
+                                visibleFiles.forEachIndexed { index, file ->
+                                    CloudFileRowItem(
+                                        file = file,
+                                        isSelected = selectedFileIds.contains(file.id),
+                                        selectionMode = selectedFileIds.isNotEmpty(),
+                                        onClick = { onOpenFile(file) },
+                                        onToggleSelect = { onToggleSelection(file.id) },
+                                        onToggleFavorite = { onToggleFavorite(file.id) },
+                                        trailingAction = {
+                                            IconButton(
+                                                onClick = { fileForOptions = file },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.MoreVert,
+                                                    contentDescription = "File options",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    )
+                                    if (index < visibleFiles.lastIndex) {
+                                        LiquidDivider(insetStart = 74.dp)
+                                    }
+                                }
                             }
                         }
                     }
@@ -402,154 +504,221 @@ fun FilesScreen(
 
     if (showNewFolderDialog) {
         var folderName by remember { mutableStateOf("") }
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { showNewFolderDialog = false },
-            title = { Text("New Folder") },
-            text = {
-                OutlinedTextField(
-                    value = folderName,
-                    onValueChange = { folderName = it },
-                    label = { Text("Folder name") },
-                    singleLine = true,
-                    modifier = Modifier.testTag("new_folder_name_input")
-                )
+            title = { Text("New Folder", style = MaterialTheme.typography.titleLarge) },
+            dismissButton = {
+                LiquidSecondaryButton(onClick = { showNewFolderDialog = false }) { Text("Cancel") }
             },
             confirmButton = {
-                TextButton(
+                LiquidPrimaryButton(
                     onClick = {
                         onCreateFolder(folderName)
                         showNewFolderDialog = false
                     },
                     enabled = folderName.isNotBlank()
                 ) { Text("Create") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showNewFolderDialog = false }) { Text("Cancel") }
             }
-        )
+        ) {
+            LiquidTextField(
+                value = folderName,
+                onValueChange = { folderName = it },
+                inputTestTag = "new_folder_name_input",
+                label = "Folder name",
+                placeholder = "e.g. Work Archive",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     fileForOptions?.let { target ->
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { fileForOptions = null },
-            title = { Text(target.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        fileForOptions = null
-                        onOpenFile(target)
-                    }) {
-                        Icon(Icons.Filled.Info, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Open & Details")
-                    }
-                    TextButton(onClick = {
-                        fileForOptions = null
-                        onDownloadOffline(target)
-                    }) {
-                        Icon(Icons.Filled.Download, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Download Offline")
-                    }
-                    TextButton(onClick = {
-                        fileToRename = target
-                        fileForOptions = null
-                    }) {
-                        Icon(Icons.Filled.Edit, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Rename")
-                    }
-                    TextButton(onClick = {
-                        onToggleSelection(target.id)
-                        folderPickerMode = "MOVE"
-                        fileForOptions = null
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.DriveFileMove, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Move to Folder")
-                    }
-                    TextButton(onClick = {
-                        onToggleSelection(target.id)
-                        folderPickerMode = "COPY"
-                        fileForOptions = null
-                    }) {
-                        Icon(Icons.Filled.ContentCopy, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Duplicate / Copy")
-                    }
-                    TextButton(onClick = {
-                        onToggleFavorite(target.id)
-                        fileForOptions = null
-                    }) {
-                        Icon(Icons.Filled.Star, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (target.isFavorite) "Remove Favorite" else "Add to Favorites")
-                    }
-                    TextButton(onClick = {
-                        onTrashFiles(listOf(target.id))
-                        fileForOptions = null
-                    }) {
-                        Icon(Icons.Filled.DeleteOutline, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Move to Trash")
-                    }
-                }
+            title = {
+                Text(
+                    text = target.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             },
             confirmButton = {
-                TextButton(onClick = { fileForOptions = null }) { Text("Close") }
+                LiquidSecondaryButton(onClick = { fileForOptions = null }) { Text("Close") }
             }
-        )
+        ) {
+            LiquidSectionContainer {
+                DialogActionRow(Icons.Rounded.Info, "Open & Details") {
+                    fileForOptions = null
+                    onOpenFile(target)
+                }
+                LiquidDivider(insetStart = 48.dp)
+                DialogActionRow(Icons.Rounded.Download, "Download Offline") {
+                    fileForOptions = null
+                    onDownloadOffline(target)
+                }
+                LiquidDivider(insetStart = 48.dp)
+                DialogActionRow(Icons.Rounded.Edit, "Rename") {
+                    fileToRename = target
+                    fileForOptions = null
+                }
+                LiquidDivider(insetStart = 48.dp)
+                DialogActionRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to Folder") {
+                    onToggleSelection(target.id)
+                    folderPickerMode = "MOVE"
+                    fileForOptions = null
+                }
+                LiquidDivider(insetStart = 48.dp)
+                DialogActionRow(Icons.Rounded.ContentCopy, "Duplicate / Copy") {
+                    onToggleSelection(target.id)
+                    folderPickerMode = "COPY"
+                    fileForOptions = null
+                }
+                LiquidDivider(insetStart = 48.dp)
+                DialogActionRow(
+                    Icons.Rounded.Star,
+                    if (target.isFavorite) "Remove Favorite" else "Add to Favorites"
+                ) {
+                    onToggleFavorite(target.id)
+                    fileForOptions = null
+                }
+                LiquidDivider(insetStart = 48.dp)
+                DialogActionRow(
+                    Icons.Rounded.DeleteOutline,
+                    "Move to Trash",
+                    tint = StatusCoral
+                ) {
+                    onTrashFiles(listOf(target.id))
+                    fileForOptions = null
+                }
+            }
+        }
     }
 
     fileToRename?.let { target ->
         var newName by remember(target.id) { mutableStateOf(target.name) }
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { fileToRename = null },
-            title = { Text("Rename File") },
-            text = {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    singleLine = true
-                )
+            title = { Text("Rename File", style = MaterialTheme.typography.titleLarge) },
+            dismissButton = {
+                LiquidSecondaryButton(onClick = { fileToRename = null }) { Text("Cancel") }
             },
             confirmButton = {
-                TextButton(
+                LiquidPrimaryButton(
                     onClick = {
                         onRenameFile(target.id, newName)
                         fileToRename = null
                     },
                     enabled = newName.isNotBlank()
                 ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { fileToRename = null }) { Text("Cancel") }
             }
-        )
+        ) {
+            LiquidTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                label = "File name",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     folderPickerMode?.let { mode ->
-        AlertDialog(
+        LiquidGlassDialog(
             onDismissRequest = { folderPickerMode = null },
-            title = { Text(if (mode == "MOVE") "Move to Folder" else "Copy to Folder") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    folders.filter { !it.isPrivateSpace }.forEach { folder ->
-                        OutlinedButton(
-                            onClick = {
-                                if (mode == "MOVE") onMoveSelected(folder.id) else onCopySelected(folder.id)
-                                folderPickerMode = null
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(folder.name)
-                        }
-                    }
-                }
+            title = {
+                Text(
+                    text = if (mode == "MOVE") "Move to Folder" else "Copy to Folder",
+                    style = MaterialTheme.typography.titleLarge
+                )
             },
             confirmButton = {
-                TextButton(onClick = { folderPickerMode = null }) { Text("Cancel") }
+                LiquidSecondaryButton(onClick = { folderPickerMode = null }) { Text("Cancel") }
             }
+        ) {
+            val destinations = folders.filter { !it.isPrivateSpace }
+            LiquidSectionContainer {
+                destinations.forEachIndexed { index, folder ->
+                    FolderRowItem(
+                        folder = folder,
+                        onClick = {
+                            if (mode == "MOVE") onMoveSelected(folder.id) else onCopySelected(folder.id)
+                            folderPickerMode = null
+                        }
+                    )
+                    if (index < destinations.lastIndex) {
+                        LiquidDivider(insetStart = 72.dp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiquidCategoryPill(
+    label: String,
+    selected: Boolean,
+    dark: Boolean,
+    onClick: () -> Unit
+) {
+    val bg by animateColorAsState(
+        targetValue = when {
+            selected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+            dark -> Color.White.copy(alpha = 0.05f)
+            else -> Color.White.copy(alpha = 0.72f)
+        },
+        animationSpec = tween(160),
+        label = "chip_bg"
+    )
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(bg, CircleShape)
+            .border(0.8.dp, borderColor, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun DialogActionRow(
+    icon: ImageVector,
+    label: String,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (tint == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.primary else tint,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = tint
         )
     }
 }

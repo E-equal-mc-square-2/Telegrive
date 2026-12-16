@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,21 +21,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudQueue
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material.icons.filled.QrCode2
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Sms
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +51,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -61,9 +59,12 @@ import androidx.fragment.app.FragmentActivity
 import com.example.R
 import com.example.domain.model.StorageChannelState
 import com.example.domain.model.TelegramAuthStep
-import com.example.domain.model.TelegriveConstants
 import com.example.security.BiometricHelper
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.LiquidPrimaryButton
+import com.example.ui.components.LiquidSecondaryButton
+import com.example.ui.components.LiquidTextField
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.util.Formatters
@@ -86,75 +87,95 @@ fun AuthScreen(
 ) {
     val scroll = rememberScrollState()
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        MaterialTheme.colorScheme.background
-                    )
-                )
-            )
+        modifier = modifier.fillMaxSize()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(scroll)
-                .padding(20.dp)
-                .widthIn(max = 540.dp)
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .widthIn(max = 520.dp)
                 .align(Alignment.TopCenter),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Image(
-                painter = painterResource(id = R.drawable.img_hero_vault_1797270022653),
-                contentDescription = "Telegrive Private Cloud Illustration",
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(170.dp)
-                    .clip(RoundedCornerShape(24.dp)),
-                contentScale = ContentScale.Crop
-            )
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "Telegrive",
-                style = MaterialTheme.typography.displayMedium,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "Your Telegram. Your Private Cloud.",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary
-            )
+                    .height(176.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .border(
+                        width = 0.85.dp,
+                        brush = Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))
+                        ),
+                        shape = RoundedCornerShape(26.dp)
+                    )
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_hero_vault_1797270022653),
+                    contentDescription = "Telegrive Private Cloud Illustration",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.72f)
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(18.dp)
+                ) {
+                    Text(
+                        text = "Telegrive",
+                        style = MaterialTheme.typography.displayMedium,
+                        color = Color(0xFFF5F3FA)
+                    )
+                    Text(
+                        text = "Your Telegram. Your Private Cloud.",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.height(20.dp))
 
             when (authStep) {
                 is TelegramAuthStep.ConfigurationRequired -> {
-                    GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(highlighted = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Info, contentDescription = null, tint = StatusAmber)
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(Icons.Rounded.Info, contentDescription = null, tint = StatusAmber)
+                            Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "Telegram API Configuration Needed",
-                                style = MaterialTheme.typography.titleMedium
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = authStep.reason,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         Text(
                             text = "No developer-owned servers or dummy logins are used. Add TELEGRAM_API_ID and TELEGRAM_API_HASH in AI Studio Secrets to connect directly via TDLib MTProto.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        Button(
+                        Spacer(modifier = Modifier.height(16.dp))
+                        LiquidPrimaryButton(
                             onClick = onOpenPremiumCatalog,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -166,44 +187,55 @@ fun AuthScreen(
                 }
 
                 TelegramAuthStep.Initializing -> {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                    GlassCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text("Starting TDLib MTProto session…", style = MaterialTheme.typography.bodyMedium)
+                            CircularProgressIndicator(strokeWidth = 2.5.dp)
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Text(
+                                text = "Starting TDLib MTProto session…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
 
                 TelegramAuthStep.WaitPhoneOrQr -> {
                     var phone by remember { mutableStateOf("") }
-                    GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
-                        Text("Sign in with Telegram", style = MaterialTheme.typography.titleLarge)
+                    GlassCard(highlighted = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Sign in with Telegram",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "No separate Telegrive account or password needed. Your Telegram session stays strictly on this device.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        OutlinedTextField(
+                        Spacer(modifier = Modifier.height(18.dp))
+                        LiquidTextField(
                             value = phone,
                             onValueChange = { phone = it },
-                            label = { Text("Phone number (e.g. +959...)") },
-                            leadingIcon = { Icon(Icons.Filled.Phone, contentDescription = null) },
+                            inputTestTag = "auth_phone_input",
+                            label = "Phone number",
+                            placeholder = "+959...",
+                            leadingIcon = Icons.Rounded.Phone,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_phone_input")
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidPrimaryButton(
                             onClick = { onSubmitPhone(phone) },
                             enabled = phone.isNotBlank() && !isBusy,
+                            isLoading = isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_phone_submit")
@@ -211,14 +243,14 @@ fun AuthScreen(
                             Text(if (isBusy) "Connecting…" else "Continue with Phone")
                         }
                         Spacer(modifier = Modifier.height(10.dp))
-                        OutlinedButton(
+                        LiquidSecondaryButton(
                             onClick = onRequestQr,
                             enabled = !isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_qr_button")
                         ) {
-                            Icon(Icons.Filled.QrCode2, contentDescription = null)
+                            Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Sign in with QR Code")
                         }
@@ -229,27 +261,31 @@ fun AuthScreen(
                     val qrBitmap: Bitmap? = remember(authStep.loginLink) {
                         Formatters.generateQrBitmap(authStep.loginLink, 520)
                     }
-                    GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
-                        Text("Scan with Telegram", style = MaterialTheme.typography.titleLarge)
+                    GlassCard(highlighted = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Scan with Telegram",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Open Telegram on another device → Settings → Devices → Link Desktop Device.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(18.dp))
                         if (qrBitmap != null) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.CenterHorizontally)
-                                    .clip(RoundedCornerShape(16.dp))
+                                    .clip(RoundedCornerShape(20.dp))
                                     .background(Color.White)
-                                    .padding(12.dp)
+                                    .padding(14.dp)
                             ) {
                                 Image(
                                     bitmap = qrBitmap.asImageBitmap(),
                                     contentDescription = "Telegram Login QR Code",
-                                    modifier = Modifier.size(220.dp)
+                                    modifier = Modifier.size(216.dp)
                                 )
                             }
                         }
@@ -265,36 +301,42 @@ fun AuthScreen(
 
                 is TelegramAuthStep.WaitCode -> {
                     var code by remember { mutableStateOf("") }
-                    GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
-                        Text("Verification Code", style = MaterialTheme.typography.titleLarge)
+                    GlassCard(highlighted = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Verification Code",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "${authStep.deliveryHint} (${authStep.phoneNumber})",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(14.dp))
-                        OutlinedTextField(
+                        Spacer(modifier = Modifier.height(16.dp))
+                        LiquidTextField(
                             value = code,
                             onValueChange = { code = it },
-                            label = { Text("${authStep.codeLength}-digit code") },
-                            leadingIcon = { Icon(Icons.Filled.Sms, contentDescription = null) },
+                            inputTestTag = "auth_code_input",
+                            label = "${authStep.codeLength}-digit code",
+                            placeholder = "Enter code",
+                            leadingIcon = Icons.Rounded.Sms,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_code_input")
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidPrimaryButton(
                             onClick = { onSubmitCode(code) },
                             enabled = code.isNotBlank() && !isBusy,
+                            isLoading = isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_code_submit")
                         ) {
                             Text("Verify Code")
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
                         TextButton(
                             onClick = onResendCode,
                             modifier = Modifier.align(Alignment.End)
@@ -306,22 +348,33 @@ fun AuthScreen(
 
                 is TelegramAuthStep.WaitEmailAddress -> {
                     var email by remember { mutableStateOf("") }
-                    GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
-                        Text("Email Verification", style = MaterialTheme.typography.titleLarge)
+                    GlassCard(highlighted = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Email Verification",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(authStep.hint, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
+                        Text(
+                            text = authStep.hint,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidTextField(
                             value = email,
                             onValueChange = { email = it },
-                            label = { Text("Email address") },
+                            label = "Email address",
+                            placeholder = "you@domain.com",
+                            leadingIcon = Icons.Rounded.Email,
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidPrimaryButton(
                             onClick = { onSubmitEmail(email) },
                             enabled = email.isNotBlank() && !isBusy,
+                            isLoading = isBusy,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Send Verification Email")
@@ -331,26 +384,33 @@ fun AuthScreen(
 
                 is TelegramAuthStep.WaitEmailCode -> {
                     var emailCode by remember { mutableStateOf("") }
-                    GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
-                        Text("Check Your Email", style = MaterialTheme.typography.titleLarge)
+                    GlassCard(highlighted = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Check Your Email",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Enter the ${authStep.codeLength}-digit code sent to ${authStep.emailPattern}",
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidTextField(
                             value = emailCode,
                             onValueChange = { emailCode = it },
-                            label = { Text("Email code") },
+                            label = "Email code",
+                            leadingIcon = Icons.Rounded.Sms,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidPrimaryButton(
                             onClick = { onSubmitEmailCode(emailCode) },
                             enabled = emailCode.isNotBlank() && !isBusy,
+                            isLoading = isBusy,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Verify Email Code")
@@ -360,8 +420,12 @@ fun AuthScreen(
 
                 is TelegramAuthStep.WaitPassword -> {
                     var password by remember { mutableStateOf("") }
-                    GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
-                        Text("Two-Step Verification", style = MaterialTheme.typography.titleLarge)
+                    GlassCard(highlighted = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Two-Step Verification",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Enter your Telegram cloud password directly inside Telegram's official TDLib flow. Telegrive never stores this password.",
@@ -369,29 +433,29 @@ fun AuthScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (authStep.passwordHint.isNotBlank()) {
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "Hint: ${authStep.passwordHint}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidTextField(
                             value = password,
                             onValueChange = { password = it },
-                            label = { Text("Telegram 2FA Password") },
-                            leadingIcon = { Icon(Icons.Filled.Key, contentDescription = null) },
+                            inputTestTag = "auth_password_input",
+                            label = "Telegram 2FA Password",
+                            leadingIcon = Icons.Rounded.Key,
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_password_input")
+                            modifier = Modifier.fillMaxWidth()
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidPrimaryButton(
                             onClick = { onSubmitPassword(password) },
                             enabled = password.isNotEmpty() && !isBusy,
+                            isLoading = isBusy,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("auth_password_submit")
@@ -404,20 +468,33 @@ fun AuthScreen(
                 is TelegramAuthStep.Ready -> {
                     when (channelState) {
                         StorageChannelState.UNKNOWN, StorageChannelState.CHECKING -> {
-                            GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            GlassCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                                     Spacer(modifier = Modifier.width(12.dp))
-                                    Text("Connecting to your secure cloud workspace…")
+                                    Text(
+                                        text = "Connecting to your secure cloud workspace…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                             }
                         }
+
                         StorageChannelState.NEEDS_CREATION_CONSENT -> {
-                            GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
+                            GlassCard(highlighted = true, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.CloudQueue, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Icon(
+                                        imageVector = Icons.Rounded.CloudQueue,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Text("Create Your Private Cloud", style = MaterialTheme.typography.titleLarge)
+                                    Text(
+                                        text = "Create Your Private Cloud",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
@@ -428,10 +505,11 @@ fun AuthScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Button(
+                                Spacer(modifier = Modifier.height(18.dp))
+                                LiquidPrimaryButton(
                                     onClick = onApproveChannelCreation,
                                     enabled = !isBusy,
+                                    isLoading = isBusy,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("create_channel_consent_button")
@@ -440,31 +518,43 @@ fun AuthScreen(
                                 }
                             }
                         }
+
                         StorageChannelState.CONNECTED -> Unit
                     }
                 }
 
                 is TelegramAuthStep.Error -> {
-                    GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("Authentication Issue", style = MaterialTheme.typography.titleMedium, color = StatusCoral)
+                    GlassCard(shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Authentication Issue",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = StatusCoral
+                        )
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text(authStep.message, style = MaterialTheme.typography.bodyMedium)
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Button(onClick = onRequestQr, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = authStep.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        LiquidPrimaryButton(
+                            onClick = onRequestQr,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Text("Retry with QR Login")
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(22.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    Icons.Filled.Security,
+                    imageVector = Icons.Rounded.Security,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
@@ -493,89 +583,102 @@ fun AppLockScreen(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val canBiometric = remember { biometricEnabled && BiometricHelper.canAuthenticate(context) }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        GlassCard(
-            highlighted = true,
-            modifier = Modifier.widthIn(max = 420.dp)
+    LiquidGlassBackdrop(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
+            GlassCard(
+                highlighted = true,
+                shape = RoundedCornerShape(26.dp),
+                modifier = Modifier.widthIn(max = 420.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Lock,
-                    contentDescription = "Telegrive Locked",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(44.dp)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text("Telegrive is Locked", style = MaterialTheme.typography.headlineMedium)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "App Lock protects local access on this device. Telegram cloud files remain governed by your Telegram account security and optional client-side Private Space encryption.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = pin,
-                    onValueChange = {
-                        pin = it.filter { ch -> ch.isDigit() }
-                        errorMsg = null
-                    },
-                    label = { Text("Enter PIN") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("app_lock_pin_input")
-                )
-                if (errorMsg != null) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(errorMsg!!, color = StatusCoral, style = MaterialTheme.typography.bodySmall)
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-                Button(
-                    onClick = {
-                        if (!onVerifyPin(pin)) {
-                            errorMsg = "Incorrect PIN. Try again."
-                        }
-                    },
-                    enabled = pin.length >= 4,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("app_lock_unlock_button")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Unlock with PIN")
-                }
-                if (canBiometric) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedButton(
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                            .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "Telegrive Locked",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "Telegrive is Locked",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "App Lock protects local access on this device. Your cloud files remain protected by Telegram security and optional Private Space encryption.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    LiquidTextField(
+                        value = pin,
+                        onValueChange = {
+                            pin = it.filter { ch -> ch.isDigit() }
+                            errorMsg = null
+                        },
+                        inputTestTag = "app_lock_pin_input",
+                        label = "Enter PIN",
+                        placeholder = "4+ digits",
+                        isError = errorMsg != null,
+                        errorText = errorMsg,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    LiquidPrimaryButton(
                         onClick = {
-                            val activity = context as? FragmentActivity
-                            if (activity != null) {
-                                BiometricHelper.prompt(
-                                    activity = activity,
-                                    onSuccess = onBiometricSuccess,
-                                    onError = { errorMsg = it }
-                                )
+                            if (!onVerifyPin(pin)) {
+                                errorMsg = "Incorrect PIN. Try again."
                             }
                         },
+                        enabled = pin.length >= 4,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("app_lock_biometric_button")
+                            .testTag("app_lock_unlock_button")
                     ) {
-                        Icon(Icons.Filled.Fingerprint, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Use Biometrics")
+                        Text("Unlock with PIN")
+                    }
+                    if (canBiometric) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LiquidSecondaryButton(
+                            onClick = {
+                                val activity = context as? FragmentActivity
+                                if (activity != null) {
+                                    BiometricHelper.prompt(
+                                        activity = activity,
+                                        onSuccess = onBiometricSuccess,
+                                        onError = { errorMsg = it }
+                                    )
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("app_lock_biometric_button")
+                        ) {
+                            Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Use Biometrics")
+                        }
                     }
                 }
             }

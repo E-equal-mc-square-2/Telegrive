@@ -2,7 +2,10 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,20 +18,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LocalOffer
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +39,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -51,7 +54,16 @@ import com.example.domain.model.TelegramUser
 import com.example.domain.model.TelegriveConstants
 import com.example.domain.telegram.TelegramBotSalesRouter
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidDivider
+import com.example.ui.components.LiquidPillBadge
+import com.example.ui.components.LiquidPrimaryButton
+import com.example.ui.components.LiquidSecondaryButton
+import com.example.ui.components.LiquidSectionContainer
+import com.example.ui.components.LiquidSectionHeader
+import com.example.ui.components.LiquidSegmentedControl
+import com.example.ui.components.LiquidTextField
 import com.example.ui.components.StorageQuotaCard
+import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
@@ -67,7 +79,10 @@ fun PremiumScreen(
     onActivateLicense: (String) -> Unit,
     onRestoreLicense: (String) -> Unit,
     onImportRevocationList: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    firebaseUserEmail: String? = null,
+    onGoogleSignIn: (() -> Unit)? = null,
+    onSyncLicenseStatus: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var licenseInput by remember { mutableStateOf("") }
@@ -86,18 +101,32 @@ fun PremiumScreen(
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 0. Free Plan Advertisement Banner
+        // 0. Free Plan Banner (compact so expired card stays immediately visible on screen)
         item {
-            GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
+            GlassCard(
+                highlighted = true,
+                shape = RoundedCornerShape(20.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Verified,
-                        contentDescription = null,
-                        tint = StatusEmerald,
-                        modifier = Modifier.size(28.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(StatusEmerald.copy(alpha = 0.14f))
+                            .border(0.75.dp, StatusEmerald.copy(alpha = 0.3f), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = null,
+                            tint = StatusEmerald,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
@@ -107,7 +136,7 @@ fun PremiumScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "You have 10 GB free cloud storage active by default — no key required! Explore our upgrade plans below featuring a 🔥 Forever 30% Off Sale on all 50GB+ tiers.",
+                            text = "10 GB free cloud storage is active by default — no key required. Upgrade below with our Forever 30% Off Sale on 50GB+ plans.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -116,23 +145,32 @@ fun PremiumScreen(
             }
         }
 
-        // 1. LOCKED / EXPIRED / REVOKED banner screen
+        // 1. LOCKED / EXPIRED / REVOKED banner card
         if (evaluation.status == LicenseStatus.EXPIRED || evaluation.status == LicenseStatus.REVOKED) {
             item {
                 GlassCard(
                     highlighted = true,
+                    shape = RoundedCornerShape(22.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("license_locked_card")
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = "Locked",
-                            tint = StatusCoral,
-                            modifier = Modifier.size(30.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(StatusCoral.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Locked",
+                                tint = StatusCoral,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
                                 text = if (evaluation.status == LicenseStatus.REVOKED) "License Revoked (Locked)" else "License Expired (Locked)",
@@ -141,24 +179,27 @@ fun PremiumScreen(
                             )
                             Text(
                                 text = "Plan: ${evaluation.certificate?.payload?.planName ?: "—"} • Expired: ${Formatters.formatDateOnly(evaluation.certificate?.payload?.expiresAtEpochMs ?: 0L)}",
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Premium uploads, downloads, and file management are locked. Your local database, metadata, and Telegram channel files remain completely preserved and will never be deleted on expiration.",
+                        text = "Premium uploads, downloads, and file management are locked. Your local database, metadata, and cloud files remain completely preserved.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Button(
+                    Spacer(Modifier.height(14.dp))
+                    LiquidPrimaryButton(
                         onClick = openOwnerTelegram,
+                        containerColor = StatusCoral,
+                        contentColor = Color(0xFF1F0606),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("contact_owner_renew_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Renew via ${TelegriveConstants.OWNER_TELEGRAM_HANDLE}")
                     }
@@ -166,9 +207,9 @@ fun PremiumScreen(
             }
         } else if (evaluation.status == LicenseStatus.EXPIRING_SOON && evaluation.warningBannerMessage != null) {
             item {
-                GlassCard(highlighted = true, modifier = Modifier.fillMaxWidth()) {
+                GlassCard(highlighted = true, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Filled.WarningAmber, contentDescription = null, tint = StatusAmber)
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = StatusAmber)
                         Spacer(Modifier.width(10.dp))
                         Text(evaluation.warningBannerMessage, color = StatusAmber, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -178,27 +219,44 @@ fun PremiumScreen(
 
         // 2. Current License Status & Storage Breakdown
         item {
-            Text("Telegrive Premium", style = MaterialTheme.typography.headlineMedium)
+            LiquidSectionHeader(title = "Telegrive Premium")
             Spacer(Modifier.height(8.dp))
 
             val cert = evaluation.certificate?.payload
-            GlassCard(highlighted = evaluation.isPremiumUnlocked, modifier = Modifier.fillMaxWidth()) {
+            GlassCard(
+                highlighted = evaluation.isPremiumUnlocked,
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = if (evaluation.isPremiumUnlocked) Icons.Filled.Verified else Icons.Filled.Key,
-                            contentDescription = null,
-                            tint = if (evaluation.isPremiumUnlocked) StatusEmerald else MaterialTheme.colorScheme.primary
-                        )
-                        Spacer(Modifier.width(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    (if (evaluation.isPremiumUnlocked) StatusEmerald else MaterialTheme.colorScheme.primary)
+                                        .copy(alpha = 0.14f)
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (evaluation.isPremiumUnlocked) Icons.Rounded.Verified else Icons.Rounded.Key,
+                                contentDescription = null,
+                                tint = if (evaluation.isPremiumUnlocked) StatusEmerald else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = cert?.planName ?: "No Active Plan",
-                                style = MaterialTheme.typography.titleLarge
+                                text = cert?.planName ?: "No Paid Plan",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = evaluation.status.label,
@@ -213,23 +271,35 @@ fun PremiumScreen(
                         }
                     }
                     user?.let {
-                        Text(
+                        LiquidPillBadge(
                             text = "UID ${it.userId}",
-                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
 
                 if (cert != null) {
+                    Spacer(Modifier.height(14.dp))
+                    LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
                     Spacer(Modifier.height(12.dp))
-                    Text("License ID: ${cert.licenseId}", style = MaterialTheme.typography.labelSmall)
-                    Text("Activated: ${Formatters.formatDateTime(cert.activatedAtEpochMs)}", style = MaterialTheme.typography.labelSmall)
-                    Text("Expires: ${Formatters.formatDateTime(cert.expiresAtEpochMs)}", style = MaterialTheme.typography.labelSmall)
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("License ID", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(cert.licenseId, style = MonoCodeStyle, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Activated", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(Formatters.formatDateTime(cert.activatedAtEpochMs), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Expires", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(Formatters.formatDateTime(cert.expiresAtEpochMs), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
 
                 if (!evaluation.errorDetail.isNullOrBlank()) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Text(evaluation.errorDetail, style = MaterialTheme.typography.bodySmall, color = StatusCoral)
                 }
             }
@@ -245,48 +315,95 @@ fun PremiumScreen(
 
         if (storageBreakdown.byCategoryBytes.isNotEmpty()) {
             item {
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Storage Breakdown by File Type", style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    storageBreakdown.byCategoryBytes.forEach { (cat, bytes) ->
+                LiquidSectionHeader(title = "Storage by File Type")
+                Spacer(Modifier.height(6.dp))
+                val entries = storageBreakdown.byCategoryBytes.entries.toList()
+                LiquidSectionContainer {
+                    entries.forEachIndexed { index, (cat, bytes) ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 3.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(cat.label, style = MaterialTheme.typography.bodyMedium)
-                            Text(Formatters.formatBytes(bytes), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = Formatters.formatBytes(bytes),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (index < entries.lastIndex) {
+                            LiquidDivider()
                         }
                     }
                 }
             }
         }
 
-        // 3. Activate or Renew License Key
+        // 3. Activate or Restore License Key
         item {
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Activate / Restore License Key", style = MaterialTheme.typography.titleMedium)
+            GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "Activate or Restore License Key",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Licenses are cryptographically bound to your Telegram User ID (Ed25519 offline signature verification). Sign in with the same Telegram account on any device and paste your TGV1 certificate to restore access.",
+                    text = "Enter a backend-issued TG-PREM-... key (requires Google Sign-In) or an offline signed TGV1 certificate. Ed25519 signature verification stays strictly enforced on-device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
+                if (onGoogleSignIn != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (!firebaseUserEmail.isNullOrBlank()) {
+                                    "Google Account: $firebaseUserEmail"
+                                } else {
+                                    "Google Sign-In required for TG-PREM keys"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (!firebaseUserEmail.isNullOrBlank()) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        if (firebaseUserEmail.isNullOrBlank()) {
+                            LiquidSecondaryButton(
+                                onClick = onGoogleSignIn,
+                                modifier = Modifier.testTag("premium_google_signin_button")
+                            ) {
+                                Text("Sign In")
+                            }
+                        } else if (onSyncLicenseStatus != null) {
+                            TextButton(onClick = onSyncLicenseStatus) {
+                                Text("Sync Status")
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                LiquidTextField(
                     value = licenseInput,
                     onValueChange = { licenseInput = it },
-                    label = { Text("Paste TGV1 token or signed JSON certificate") },
+                    inputTestTag = "license_key_input",
+                    label = "TG-PREM Key, TGV1 Token, or Signed JSON",
+                    placeholder = "TG-PREM-... or TGV1....",
+                    singleLine = false,
                     minLines = 2,
                     maxLines = 4,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("license_key_input")
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(
+                    LiquidPrimaryButton(
                         onClick = { onActivateLicense(licenseInput) },
                         enabled = licenseInput.isNotBlank(),
                         modifier = Modifier
@@ -295,34 +412,35 @@ fun PremiumScreen(
                     ) {
                         Text("Activate Key")
                     }
-                    OutlinedButton(
+                    LiquidSecondaryButton(
                         onClick = openOwnerTelegram,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("contact_owner_button")
                     ) {
-                        Text("Buy via Telegram")
+                        Text("Support")
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Official payment & support: ${TelegriveConstants.OWNER_TELEGRAM_HANDLE} • Offline-only license verification cannot guarantee instantaneous remote revocation unless you import a signed revocation list.",
+                    text = "Support: ${TelegriveConstants.OWNER_TELEGRAM_HANDLE} • Cryptographic verification stays strictly on-device.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 TextButton(onClick = { showRevocationBox = !showRevocationBox }) {
-                    Text(if (showRevocationBox) "Hide Revocation List Import" else "Import Signed Revocation List")
+                    Text(if (showRevocationBox) "Hide Revocation List" else "Import Signed Revocation List")
                 }
                 if (showRevocationBox) {
-                    OutlinedTextField(
+                    LiquidTextField(
                         value = revocationInput,
                         onValueChange = { revocationInput = it },
-                        label = { Text("Signed Revocation List JSON") },
+                        label = "Signed Revocation List JSON",
+                        singleLine = false,
                         minLines = 2,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
+                    Spacer(Modifier.height(8.dp))
+                    LiquidSecondaryButton(
                         onClick = { onImportRevocationList(revocationInput) },
                         enabled = revocationInput.isNotBlank(),
                         modifier = Modifier.fillMaxWidth()
@@ -333,49 +451,51 @@ fun PremiumScreen(
             }
         }
 
-        // 4. Configurable Storage Plans Catalog
+        // 4. Storage Plans Catalog
         item {
-            Text("Storage Plans", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LicensePlanType.entries.forEach { cycle ->
-                    FilterChip(
-                        selected = billingCycle == cycle,
-                        onClick = { billingCycle = cycle },
-                        label = { Text(cycle.label) }
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Yearly subscribers get +25% extra off on top of the Forever 30% Off sale!",
-                style = MaterialTheme.typography.labelMedium,
-                color = StatusEmerald
+            LiquidSectionHeader(title = "Storage Plans")
+            Spacer(Modifier.height(10.dp))
+            LiquidSegmentedControl(
+                options = LicensePlanType.entries,
+                selectedOption = billingCycle,
+                labelProvider = { it.label },
+                onSelect = { billingCycle = it }
+            )
+            Spacer(Modifier.height(10.dp))
+            LiquidPillBadge(
+                text = "Yearly saves +25% extra on top of Forever 30% Off",
+                color = StatusEmerald,
+                icon = Icons.Rounded.LocalOffer
             )
         }
 
         items(pricingTiers, key = { it.id }) { tier ->
+            val cleanPromo = tier.promoLabel?.replace("🔥", "")?.trim()?.takeIf { it.isNotEmpty() }
             GlassCard(
-                highlighted = tier.promoLabel != null && tier.isEnabled,
+                highlighted = cleanPromo != null && tier.isEnabled,
+                shape = RoundedCornerShape(22.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(tier.label, style = MaterialTheme.typography.titleLarge)
-                            if (tier.promoLabel != null) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = tier.promoLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = StatusAmber
-                                )
-                            }
+                        Text(
+                            text = tier.label,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (cleanPromo != null) {
+                            Spacer(Modifier.height(6.dp))
+                            LiquidPillBadge(
+                                text = cleanPromo,
+                                color = StatusAmber,
+                                icon = Icons.Rounded.LocalOffer
+                            )
                         }
+                        Spacer(Modifier.height(8.dp))
                         val priceText = when (billingCycle) {
                             LicensePlanType.MONTHLY -> "${Formatters.formatMmk(tier.effectiveMonthlyPriceMmk())} / month"
                             LicensePlanType.YEARLY -> {
@@ -394,67 +514,82 @@ fun PremiumScreen(
                         }
                         Text(
                             text = if (tier.isEnabled) priceText else "Unavailable (pending capacity verification)",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.titleSmall,
                             color = if (tier.isEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+
                     if (tier.isEnabled && tier.monthlyPriceMmk > 0L) {
                         val botPlanId = TelegramBotSalesRouter.mapTierToBotPlanId(tier.id, billingCycle)
                         val canOrder = botPlanId != null
-                        OutlinedButton(
-                            onClick = {
-                                if (botPlanId != null) {
-                                    val uri = TelegramBotSalesRouter.buildDeepLink(botPlanId)
+                        if (canOrder) {
+                            LiquidPrimaryButton(
+                                onClick = {
+                                    val uri = TelegramBotSalesRouter.buildDeepLink(botPlanId!!)
                                     val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                     }
                                     runCatching { context.startActivity(intent) }
-                                }
-                            },
-                            enabled = canOrder,
-                            modifier = Modifier.testTag("order_button_${tier.id}")
-                        ) {
-                            Text(if (canOrder) "Order" else "Plan Unavailable")
+                                },
+                                modifier = Modifier.testTag("order_button_${tier.id}")
+                            ) {
+                                Text("Order")
+                            }
+                        } else {
+                            LiquidSecondaryButton(
+                                onClick = {},
+                                enabled = false,
+                                modifier = Modifier.testTag("order_button_${tier.id}")
+                            ) {
+                                Text("Unavailable")
+                            }
                         }
                     } else if (tier.monthlyPriceMmk == 0L) {
-                        Text(
+                        LiquidPillBadge(
                             text = "Active",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = StatusEmerald
+                            color = StatusEmerald,
+                            icon = Icons.Rounded.CheckCircle
                         )
                     }
                 }
             }
         }
 
-        // 5. Purchase / Activation History
+        // 5. License History
         if (licenseHistory.isNotEmpty()) {
             item {
-                Text("License History", style = MaterialTheme.typography.titleMedium)
-            }
-            items(licenseHistory, key = { it.payload.licenseId }) { cert ->
-                GlassCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = StatusEmerald, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(cert.payload.planName, style = MaterialTheme.typography.titleSmall)
+                LiquidSectionHeader(title = "License History")
+                Spacer(Modifier.height(6.dp))
+                LiquidSectionContainer {
+                    licenseHistory.forEachIndexed { index, cert ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = StatusEmerald, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(cert.payload.planName, style = MaterialTheme.typography.titleSmall)
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "ID ${cert.payload.licenseId} • Exp ${Formatters.formatDateOnly(cert.payload.expiresAtEpochMs)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Text(
-                                text = "ID ${cert.payload.licenseId} • Exp ${Formatters.formatDateOnly(cert.payload.expiresAtEpochMs)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            TextButton(onClick = { onRestoreLicense(cert.payload.licenseId) }) {
+                                Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Restore")
+                            }
                         }
-                        TextButton(onClick = { onRestoreLicense(cert.payload.licenseId) }) {
-                            Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Restore")
+                        if (index < licenseHistory.lastIndex) {
+                            LiquidDivider()
                         }
                     }
                 }

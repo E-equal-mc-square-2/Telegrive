@@ -138,15 +138,21 @@ dependencies {
   implementation(libs.tdlib.core)
   implementation(libs.zxing.core)
 
+  implementation(platform(libs.firebase.bom))
+  implementation(libs.firebase.firestore)
+  implementation(libs.firebase.auth)
+  implementation(libs.firebase.appcheck.recaptcha)
+  debugImplementation(libs.firebase.appcheck.debug)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services)
+  implementation(libs.googleid)
+  implementation(libs.okhttp)
+
   // Unused template dependencies remain commented out for APK size optimization:
-  // implementation(platform(libs.firebase.bom))
   // implementation(libs.firebase.ai)
-  // implementation(libs.firebase.appcheck.recaptcha)
-  // implementation(libs.firebase.appcheck.debug)
   // implementation(libs.converter.moshi)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
-  // implementation(libs.okhttp)
   // implementation(libs.retrofit)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)

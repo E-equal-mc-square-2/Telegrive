@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.BuildConfig
 import com.example.domain.model.ViewLayoutMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -31,7 +32,9 @@ data class UserPreferencesState(
     val viewLayoutMode: ViewLayoutMode = ViewLayoutMode.LIST,
     val autoDownloadPreviews: Boolean = true,
     val autoCheckUpdates: Boolean = true,
-    val lastUpdateCheckEpochMs: Long = 0L
+    val lastUpdateCheckEpochMs: Long = 0L,
+    val backendBaseUrl: String = BuildConfig.TELEGRIVE_BACKEND_BASE_URL
+        .ifBlank { "https://asia-southeast1-gen-lang-client-0505668027.cloudfunctions.net" }
 )
 
 class TelegrivePreferences(private val context: Context) {
@@ -51,7 +54,12 @@ class TelegrivePreferences(private val context: Context) {
         val AUTO_DOWNLOAD_PREVIEWS = booleanPreferencesKey("auto_download_previews")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
+        val BACKEND_BASE_URL = stringPreferencesKey("backend_base_url")
     }
+
+    private val defaultBackendBaseUrl: String
+        get() = BuildConfig.TELEGRIVE_BACKEND_BASE_URL
+            .ifBlank { "https://asia-southeast1-gen-lang-client-0505668027.cloudfunctions.net" }
 
     val state: Flow<UserPreferencesState> = context.telegriveDataStore.data.map { prefs ->
         UserPreferencesState(
@@ -70,7 +78,8 @@ class TelegrivePreferences(private val context: Context) {
             } ?: ViewLayoutMode.LIST,
             autoDownloadPreviews = prefs[Keys.AUTO_DOWNLOAD_PREVIEWS] ?: true,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
-            lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L
+            lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
+            backendBaseUrl = prefs[Keys.BACKEND_BASE_URL]?.takeIf { it.isNotBlank() } ?: defaultBackendBaseUrl
         )
     }
 
@@ -128,5 +137,11 @@ class TelegrivePreferences(private val context: Context) {
 
     suspend fun setLastUpdateCheckEpochMs(epochMs: Long) {
         context.telegriveDataStore.edit { it[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = epochMs }
+    }
+
+    suspend fun setBackendBaseUrl(url: String) {
+        context.telegriveDataStore.edit {
+            it[Keys.BACKEND_BASE_URL] = url.trim().trimEnd('/')
+        }
     }
 }

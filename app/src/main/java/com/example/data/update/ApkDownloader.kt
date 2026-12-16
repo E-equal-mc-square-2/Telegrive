@@ -8,14 +8,19 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.net.HttpURLConnection
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 import kotlin.coroutines.coroutineContext
 
 class ApkDownloader(
     private val context: Context,
-    private val verifier: ApkChecksumVerifier
+    private val verifier: ApkChecksumVerifier,
+    private val ticketResolver: (suspend (UpdateMetadata) -> Result<String>)? = null
 ) {
+    companion object {
+        const val MAX_APK_BYTES = 262_144_000L // 250 MB hard cap
+    }
 
     private val updatesDir: File by lazy {
         File(context.cacheDir, "telegrive_updates").apply { mkdirs() }
@@ -29,7 +34,7 @@ class ApkDownloader(
             updatesDir.mkdirs()
             val destinationFile = File(updatesDir, "telegrive_v${metadata.versionCode}.apk")
 
-            // 1. Check if complete, verified file already exists
+            // 1. Check if complete, SHA-256 verified file already exists
             if (destinationFile.exists() && destinationFile.length() > 0L) {
                 if (metadata.sha256.isBlank() ||
                     verifier.calculateSha256(destinationFile).equals(metadata.sha256, ignoreCase = true)
@@ -41,26 +46,46 @@ class ApkDownloader(
                 }
             }
 
-            // 2. Clean up any stale partial downloads from previous attempts
+            // 2. Clean up stale updates from other versions while keeping resumable partial .tmp for this version
             cleanUpOldUpdates(keepVersionCode = metadata.versionCode)
 
             val tempFile = File(updatesDir, "telegrive_v${metadata.versionCode}.apk.tmp")
-            if (tempFile.exists()) tempFile.delete()
+            var existingBytes = if (tempFile.exists()) tempFile.length() else 0L
+            if (metadata.apkSizeBytes > 0L && existingBytes > metadata.apkSizeBytes) {
+                tempFile.delete()
+                existingBytes = 0L
+            }
 
-            // 3. Connect and follow redirects (GitHub release downloads redirect to AWS/fastly)
-            var currentUrl = metadata.downloadUrl
-            var connection: HttpsURLConnection? = null
+            // 3. Resolve signed short-lived relay ticket URL or direct fallback URL
+            val resolvedUrl = if (metadata.releaseId.isNotBlank() && ticketResolver != null) {
+                ticketResolver.invoke(metadata).getOrThrow()
+            } else {
+                metadata.downloadUrl
+            }
+            if (resolvedUrl.isBlank()) {
+                error("No download URL available for Telegrive v${metadata.version}.")
+            }
+
+            // 4. Open HTTP/HTTPS connection with HTTP Range resume header and safe redirect following
+            var currentUrl = resolvedUrl
+            var connection: HttpURLConnection? = null
             var redirectCount = 0
             val maxRedirects = 6
 
             while (redirectCount < maxRedirects) {
                 val url = URL(currentUrl)
-                connection = (url.openConnection() as HttpsURLConnection).apply {
-                    connectTimeout = 20_000
-                    readTimeout = 30_000
+                connection = (url.openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 25_000
+                    readTimeout = 45_000
                     instanceFollowRedirects = false
                     setRequestProperty("User-Agent", "Telegrive-Android-AutoUpdater")
                     setRequestProperty("Accept", "application/octet-stream, application/vnd.android.package-archive")
+                    if (existingBytes > 0L) {
+                        setRequestProperty("Range", "bytes=$existingBytes-")
+                    }
+                    if (this is HttpsURLConnection) {
+                        // Standard platform TLS trust
+                    }
                 }
 
                 val code = connection.responseCode
@@ -73,44 +98,84 @@ class ApkDownloader(
                     continue
                 }
 
+                if (code == 416) {
+                    // Range invalid (e.g., partial file matches full size or file changed). Reset and restart from 0.
+                    connection.disconnect()
+                    tempFile.delete()
+                    existingBytes = 0L
+                    redirectCount++
+                    continue
+                }
+
                 if (code !in 200..299) {
                     error("Failed to download APK (HTTP $code)")
                 }
                 break
             }
 
-            val conn = connection ?: error("Unable to open connection")
-            val contentLength = conn.contentLengthLong.takeIf { it > 0 } ?: 0L
-
-            // 4. Check available storage space
-            val stat = StatFs(context.cacheDir.path)
-            val availableSpace = stat.availableBytes
-            if (contentLength > 0 && availableSpace < contentLength * 2) {
-                error("Insufficient device storage to download update (${contentLength / (1024 * 1024)} MB required).")
+            val conn = connection ?: error("Unable to open download connection.")
+            val isResuming = conn.responseCode == 206 && existingBytes > 0L
+            if (!isResuming && existingBytes > 0L) {
+                // Server ignored Range and returned full 200 OK -> restart cleanly
+                tempFile.delete()
+                existingBytes = 0L
             }
 
-            // 5. Stream download to temp file with cancellation and progress reporting
-            var downloadedBytes = 0L
+            val remainingLength = conn.contentLengthLong.takeIf { it > 0L } ?: 0L
+            val totalExpectedBytes = when {
+                metadata.apkSizeBytes > 0L -> metadata.apkSizeBytes
+                isResuming && remainingLength > 0L -> existingBytes + remainingLength
+                else -> remainingLength
+            }
+
+            if (totalExpectedBytes > MAX_APK_BYTES) {
+                conn.disconnect()
+                error("APK exceeds maximum supported size (250 MB).")
+            }
+
+            // 5. Check available device storage space
+            val stat = StatFs(context.cacheDir.path)
+            val availableSpace = stat.availableBytes
+            val neededMore = (totalExpectedBytes - existingBytes).coerceAtLeast(0L)
+            if (neededMore > 0L && availableSpace < neededMore + (50L * 1024L * 1024L)) {
+                conn.disconnect()
+                error("Insufficient device storage to download update.")
+            }
+
+            // 6. Stream download chunk-by-chunk directly to disk (append if HTTP 206)
+            var downloadedBytes = existingBytes
+            if (totalExpectedBytes > 0L && downloadedBytes > 0L) {
+                onProgress(
+                    (downloadedBytes.toFloat() / totalExpectedBytes.toFloat()).coerceIn(0f, 1f),
+                    downloadedBytes,
+                    totalExpectedBytes
+                )
+            }
+
             val inputStream: InputStream = conn.inputStream
-            val outputStream = FileOutputStream(tempFile)
+            val outputStream = FileOutputStream(tempFile, isResuming)
 
             try {
-                val buffer = ByteArray(16384)
+                val buffer = ByteArray(32_768)
                 var bytesRead: Int
                 while (inputStream.read(buffer).also { bytesRead = it } != -1) {
                     if (!coroutineContext.isActive) {
-                        tempFile.delete()
-                        error("Download was canceled.")
+                        // Keep tempFile on cancellation so HTTP Range can resume later!
+                        error("Download paused.")
                     }
                     outputStream.write(buffer, 0, bytesRead)
                     downloadedBytes += bytesRead
+                    if (downloadedBytes > MAX_APK_BYTES) {
+                        tempFile.delete()
+                        error("Downloaded APK exceeded 250 MB safety limit.")
+                    }
 
-                    val fraction = if (contentLength > 0) {
-                        (downloadedBytes.toFloat() / contentLength.toFloat()).coerceIn(0f, 1f)
+                    val fraction = if (totalExpectedBytes > 0L) {
+                        (downloadedBytes.toFloat() / totalExpectedBytes.toFloat()).coerceIn(0f, 1f)
                     } else {
                         0f
                     }
-                    onProgress(fraction, downloadedBytes, contentLength)
+                    onProgress(fraction, downloadedBytes, totalExpectedBytes)
                 }
                 outputStream.flush()
             } finally {
@@ -131,9 +196,9 @@ class ApkDownloader(
 
     fun cleanUpOldUpdates(keepVersionCode: Int? = null) {
         updatesDir.listFiles()?.forEach { file ->
-            if (keepVersionCode != null && file.name == "telegrive_v$keepVersionCode.apk") {
-                // Keep
-            } else {
+            val keepApk = keepVersionCode != null && file.name == "telegrive_v$keepVersionCode.apk"
+            val keepTmp = keepVersionCode != null && file.name == "telegrive_v$keepVersionCode.apk.tmp"
+            if (!keepApk && !keepTmp) {
                 runCatching { file.delete() }
             }
         }

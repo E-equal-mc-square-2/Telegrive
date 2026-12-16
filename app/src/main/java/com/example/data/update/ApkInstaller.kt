@@ -1,12 +1,63 @@
 package com.example.data.update
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import androidx.core.content.FileProvider
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.io.File
+import java.io.FileInputStream
+
+sealed interface PackageInstallEvent {
+    data object Succeeded : PackageInstallEvent
+    data class Failed(val message: String) : PackageInstallEvent
+}
+
+object InstallResultBus {
+    private val _events = MutableSharedFlow<PackageInstallEvent>(extraBufferCapacity = 8)
+    val events: SharedFlow<PackageInstallEvent> = _events.asSharedFlow()
+
+    fun emit(event: PackageInstallEvent) {
+        _events.tryEmit(event)
+    }
+}
+
+class InstallResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        when (status) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_INTENT)
+                }
+                if (confirmIntent != null) {
+                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(confirmIntent) }
+                }
+            }
+            PackageInstaller.STATUS_SUCCESS -> {
+                InstallResultBus.emit(PackageInstallEvent.Succeeded)
+            }
+            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                InstallResultBus.emit(PackageInstallEvent.Failed("Update installation was canceled."))
+            }
+            else -> {
+                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                    ?: "Android PackageInstaller failed (status $status)."
+                InstallResultBus.emit(PackageInstallEvent.Failed(msg))
+            }
+        }
+    }
+}
 
 class ApkInstaller(private val context: Context) {
 
@@ -37,18 +88,38 @@ class ApkInstaller(private val context: Context) {
 
         if (!canInstallPackages()) {
             promptInstallPermission().getOrThrow()
-            error("Installation permission required. Please allow install unknown apps for Telegrive and tap Install again.")
+            error("Installation permission required. Allow 'Install unknown apps' for Telegrive and tap Install again.")
         }
 
-        val authority = "${context.packageName}.fileprovider"
-        val apkUri: Uri = FileProvider.getUriForFile(context, authority, apkFile)
-
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val packageInstaller = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setAppPackageName(context.packageName)
+            setSize(apkFile.length())
         }
 
-        context.startActivity(installIntent)
+        val sessionId = packageInstaller.createSession(params)
+        val session = packageInstaller.openSession(sessionId)
+
+        try {
+            session.openWrite("telegrive_update.apk", 0, apkFile.length()).use { out ->
+                FileInputStream(apkFile).use { input ->
+                    val buffer = ByteArray(65_536)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        out.write(buffer, 0, read)
+                    }
+                    session.fsync(out)
+                }
+            }
+
+            val callbackIntent = Intent(context, InstallResultReceiver::class.java)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+            val pendingIntent = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags)
+            session.commit(pendingIntent.intentSender)
+        } catch (t: Throwable) {
+            runCatching { session.abandon() }
+            throw t
+        }
     }
 }

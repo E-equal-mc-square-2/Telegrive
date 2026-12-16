@@ -1,0 +1,21 @@
+{
+  "name": "telegrive-apk-relay",
+  "version": "1.0.0",
+  "description": "Dedicated streaming APK Relay Service supporting Telegram Local Bot API Server transfers and HTTP Range downloads",
+  "main": "dist/index.js",
+  "engines": {
+    "node": "20"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "test": "tsc && node --test dist/server.test.js"
+  },
+  "dependencies": {
+    "firebase-admin": "^12.7.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.19",
+    "typescript": "^5.7.3"
+  }
+}

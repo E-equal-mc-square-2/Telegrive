@@ -32,6 +32,7 @@ class SecureVaultStorage(private val context: Context) {
         private const val KEY_PURCHASE_HISTORY_JSON = "license_history_json"
         private const val KEY_STORAGE_CHANNEL_ID = "storage_channel_id"
         private const val KEY_LAST_ACTIVE_USER_ID = "last_telegram_user_id"
+        private const val KEY_INSTALLATION_ID = "device_installation_id_v1"
     }
 
     private val prefs by lazy {
@@ -49,6 +50,14 @@ class SecureVaultStorage(private val context: Context) {
         } catch (_: Throwable) {
             context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
         }
+    }
+
+    fun getOrCreateInstallationId(): String {
+        val existing = prefs.getString(KEY_INSTALLATION_ID, null)?.trim()
+        if (!existing.isNullOrBlank()) return existing
+        val generated = "tgv_inst_" + java.util.UUID.randomUUID().toString().replace("-", "")
+        prefs.edit().putString(KEY_INSTALLATION_ID, generated).apply()
+        return generated
     }
 
     fun hasPinConfigured(): Boolean = !prefs.getString(KEY_PIN_HASH, null).isNullOrBlank()
