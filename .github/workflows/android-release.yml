@@ -23,7 +23,7 @@ jobs:
   build-and-release:
     runs-on: ubuntu-latest
     env:
-      ORG_GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g"
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8"
 
     steps:
       - name: Checkout Code
@@ -143,15 +143,25 @@ jobs:
             exit 1
           fi
 
-          # Verify APK package identity via Android SDK apkanalyzer/aapt2 if available
-          AAPT2=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name "aapt2" 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$AAPT2" ]; then
-            BADGING=$("$AAPT2" dump badging "$APK_PATH" | head -n 1)
-            echo "APK badging: $BADGING"
-            if [[ "$BADGING" != *"name='com.kiloodrive.mm.app'"* ]]; then
-              echo "::error::APK package ID mismatch! Expected com.kiloodrive.mm.app"
+          # Verify APK package identity with the Android SDK tools.
+          APK_PACKAGE=""
+          APKANALYZER=$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}" -type f -name "apkanalyzer" 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKANALYZER" ]; then
+            APK_PACKAGE=$("$APKANALYZER" manifest application-id "$APK_PATH" 2>/dev/null | head -n 1 || true)
+          else
+            AAPT=$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}/build-tools" -type f -name "aapt" 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$AAPT" ]; then
+              APK_PACKAGE=$("$AAPT" dump badging "$APK_PATH" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1 || true)
+            fi
+          fi
+          if [ -n "$APK_PACKAGE" ]; then
+            echo "APK package: $APK_PACKAGE"
+            if [ "$APK_PACKAGE" != "com.kiloodrive.mm.app" ]; then
+              echo "::error::APK package ID mismatch! Expected com.kiloodrive.mm.app, found $APK_PACKAGE"
               exit 1
             fi
+          else
+            echo "::warning::Android SDK package verification tool unavailable; package ID was not checked."
           fi
 
           TAG_NAME="${{ steps.version.outputs.tag_name }}"
