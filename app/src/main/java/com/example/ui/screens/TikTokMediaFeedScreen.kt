@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+@file:Suppress("UnsafeOptInUsageError")
+
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
