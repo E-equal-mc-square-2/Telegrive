@@ -102,6 +102,15 @@ jobs:
       - name: Run Android Lint
         run: ./gradlew :app:lintDebug
 
+      - name: Upload Lint Reports on Failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint-reports
+          path: |
+            app/build/reports/lint-results-debug.*
+            app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+
       - name: Check Signing Secrets & Decode Keystore
         id: signing
         env:
