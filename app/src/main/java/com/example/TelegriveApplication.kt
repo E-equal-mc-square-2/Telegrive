@@ -146,6 +146,8 @@ class TelegriveApplication : Application() {
 
         charlotteDirectManager = com.example.data.charlotte.CharlotteDirectManager(vaultStorage)
         shareLinkManager = com.example.data.share.ShareLinkManager(database.shareLinkDao())
+        partFileEngine = com.example.data.parts.PartFileEngine(database.partManifestDao())
+        deVantaAiClient = com.example.data.devanta.DeVantaAiClient()
 
         appScope.launch {
             runCatching {
