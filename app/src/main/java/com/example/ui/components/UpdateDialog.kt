@@ -18,9 +18,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -34,6 +36,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.update.UpdateMetadata
 import com.example.data.update.UpdateState
 import com.example.ui.theme.StatusCoral
@@ -45,7 +48,11 @@ fun UpdateDialog(
     updateState: UpdateState,
     currentVersionName: String,
     onStartDownload: () -> Unit,
+    onPauseDownload: () -> Unit = {},
+    onResumeDownload: () -> Unit = {},
     onCancelDownload: () -> Unit,
+    onOpenInstallPermission: () -> Unit = {},
+    onRecheckInstallPermission: () -> Unit = {},
     onInstallUpdate: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -53,12 +60,14 @@ fun UpdateDialog(
         is UpdateState.UpdateAvailable -> updateState.metadata
         is UpdateState.Downloading -> updateState.metadata
         is UpdateState.ReadyToInstall -> updateState.metadata
+        is UpdateState.NeedsInstallPermission -> updateState.metadata
         else -> null
     }
 
     val isMandatory = metadata?.mandatoryUpdate == true
     val iconTint = when (updateState) {
         is UpdateState.ReadyToInstall -> StatusEmerald
+        is UpdateState.NeedsInstallPermission -> MaterialTheme.colorScheme.primary
         is UpdateState.Failed -> StatusCoral
         is UpdateState.UpdateAvailable -> if (isMandatory) StatusCoral else MaterialTheme.colorScheme.primary
         else -> MaterialTheme.colorScheme.primary
@@ -71,7 +80,7 @@ fun UpdateDialog(
                 onDismiss()
             }
         },
-        properties = androidx.compose.ui.window.DialogProperties(
+        properties = DialogProperties(
             usePlatformDefaultWidth = false,
             dismissOnBackPress = !isMandatory,
             dismissOnClickOutside = !isMandatory
@@ -80,6 +89,7 @@ fun UpdateDialog(
         icon = {
             val icon = when (updateState) {
                 is UpdateState.ReadyToInstall -> Icons.Rounded.InstallMobile
+                is UpdateState.NeedsInstallPermission -> Icons.Rounded.Security
                 is UpdateState.Downloading, is UpdateState.Verifying -> Icons.Rounded.Download
                 is UpdateState.Failed -> Icons.Rounded.ErrorOutline
                 else -> Icons.Rounded.SystemUpdate
@@ -99,7 +109,9 @@ fun UpdateDialog(
             Text(
                 text = when {
                     updateState is UpdateState.Failed -> "Update Failed"
+                    updateState is UpdateState.NeedsInstallPermission -> "Allow App Updates"
                     updateState is UpdateState.ReadyToInstall -> "Update Ready to Install"
+                    updateState is UpdateState.Downloading && updateState.isPaused -> "Download Paused"
                     updateState is UpdateState.Downloading -> "Downloading Update"
                     updateState is UpdateState.Verifying -> "Verifying Package"
                     isMandatory -> "Mandatory Update"
@@ -120,6 +132,7 @@ fun UpdateDialog(
 
                     is UpdateState.UpdateAvailable,
                     is UpdateState.ReadyToInstall,
+                    is UpdateState.NeedsInstallPermission,
                     is UpdateState.Failed,
                     is UpdateState.InstallationPending -> {
                         LiquidSecondaryButton(onClick = onDismiss) {
@@ -140,7 +153,34 @@ fun UpdateDialog(
                         onClick = onStartDownload,
                         modifier = Modifier.testTag("update_now_button")
                     ) {
-                        Text("Update Now")
+                        Text("Download")
+                    }
+                }
+
+                is UpdateState.Downloading -> {
+                    if (updateState.isPaused) {
+                        LiquidPrimaryButton(
+                            onClick = onResumeDownload,
+                            modifier = Modifier.testTag("resume_update_button")
+                        ) {
+                            Text("Resume")
+                        }
+                    } else {
+                        LiquidSecondaryButton(
+                            onClick = onPauseDownload,
+                            modifier = Modifier.testTag("pause_update_button")
+                        ) {
+                            Text("Pause")
+                        }
+                    }
+                }
+
+                is UpdateState.NeedsInstallPermission -> {
+                    LiquidPrimaryButton(
+                        onClick = onOpenInstallPermission,
+                        modifier = Modifier.testTag("open_unknown_apps_button")
+                    ) {
+                        Text("Open Settings")
                     }
                 }
 
@@ -187,9 +227,9 @@ fun UpdateDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Current v$currentVersionName",
+                            text = "Current v$currentVersionName • ${metadata.channel}",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -257,7 +297,7 @@ fun UpdateDialog(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "${(updateState.progress * 100).toInt()}%",
+                            text = if (updateState.isPaused) "Paused at ${(updateState.progress * 100).toInt()}%" else "${(updateState.progress * 100).toInt()}%",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -279,16 +319,31 @@ fun UpdateDialog(
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            text = "Verifying SHA-256 and package signature...",
+                            text = "Verifying SHA-256 checksum and signing certificate...",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
+                is UpdateState.NeedsInstallPermission -> {
+                    Text(
+                        text = "First-time setup: Android requires allowing \"Install unknown apps\" for KilooDrive before it can open the verified updater.\n\n1. Tap Open Settings\n2. Turn on \"Allow from this source\"\n3. Return here and tap I Allowed It.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LiquidSecondaryButton(
+                        onClick = onRecheckInstallPermission,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("I Allowed It")
+                    }
+                }
+
                 is UpdateState.ReadyToInstall -> {
                     Text(
-                        text = "Package verified. Tap Install Update to launch the Android system installer.",
+                        text = "Package verified (SHA-256 & signing certificate matched). Your files, Telegram session, and settings will be kept intact.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = StatusEmerald
                     )
@@ -313,5 +368,48 @@ fun UpdateDialog(
                 else -> Unit
             }
         }
+    }
+}
+
+@Composable
+fun WhatsNewDialog(
+    versionName: String,
+    changelog: String,
+    onDismiss: () -> Unit
+) {
+    LiquidGlassDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("whats_new_dialog"),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                    .border(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
+            }
+        },
+        title = {
+            Text(
+                text = "What's New in v$versionName",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        confirmButton = {
+            LiquidPrimaryButton(onClick = onDismiss) {
+                Text("Got it")
+            }
+        }
+    ) {
+        Text(
+            text = changelog,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 260.dp)
+        )
     }
 }

@@ -3,16 +3,97 @@ package com.example.domain.model
 import kotlinx.serialization.Serializable
 
 object TelegriveConstants {
+    const val APP_DISPLAY_NAME = "KilooDrive"
+    const val OWNER_TELEGRAM_USER_ID: Long = 2140020900L
     const val OWNER_TELEGRAM_HANDLE = "@E_equal_mc_squared"
     const val OWNER_TELEGRAM_URL = "https://t.me/E_equal_mc_squared"
-    const val STORAGE_CHANNEL_TITLE = "Telegrive Private Cloud"
+    const val STORAGE_CHANNEL_TITLE = "KilooDrive Private Cloud"
+    const val LEGACY_STORAGE_CHANNEL_TITLE = "Telegrive Private Cloud"
     const val STORAGE_CHANNEL_TAG = "[TELEGRIVE_VAULT_V1]"
+    const val UPDATE_CHANNEL_TITLE = "KilooDrive App Updates"
+    const val UPDATE_CHANNEL_TAG = "[KILOODRIVE_UPDATES_V1]"
     const val METADATA_MESSAGE_PREFIX = "TELEGRIVE_META_V1:"
+    const val COMPACT_METADATA_PREFIX = "KD_SYNC_V1."
+    const val UPDATE_METADATA_PREFIX = "KILOODRIVE_UPDATE_V1:"
     const val ROOT_FOLDER_ID = "root"
     const val PRIVATE_SPACE_FOLDER_ID = "private_space"
     const val TELEGRAM_STANDARD_MAX_FILE_BYTES = 2L * 1024L * 1024L * 1024L // 2 GB standard API limit
     const val THREE_DAYS_MS = 3L * 24L * 60L * 60L * 1000L
     const val ONE_DAY_MS = 24L * 60L * 60L * 1000L
+
+    fun isOwnerUserId(userId: Long?): Boolean = userId == OWNER_TELEGRAM_USER_ID
+    fun isOwnerUser(user: TelegramUser?): Boolean = user?.userId == OWNER_TELEGRAM_USER_ID
+
+    /**
+     * Lossless compact sync token (not an unrecoverable encryption key): hides raw JSON debug text
+     * from Telegram captions while allowing any device signed into the same Telegram account
+     * to restore all files and folders automatically with zero key-loss risk.
+     */
+    const val SAFE_MAX_CAPTION_CHARS = 900
+
+    fun encodeMetadataCaption(jsonString: String): String {
+        val encoded = java.util.Base64.getUrlEncoder()
+            .withoutPadding()
+            .encodeToString(jsonString.toByteArray(Charsets.UTF_8))
+        return "$COMPACT_METADATA_PREFIX$encoded"
+    }
+
+    /**
+     * Produces a caption strictly under Telegram's 1024-character limit to eliminate
+     * HTTP 400 "MESSAGE_CAPTION_TOO_LONG" failures. Trims optional fields before
+     * shortening the filename while preserving originalName/fileId/dates where possible.
+     */
+    fun encodeSafeMetadataCaption(
+        envelope: RemoteMetadataEnvelope,
+        json: kotlinx.serialization.json.Json
+    ): String {
+        val full = encodeMetadataCaption(json.encodeToString(RemoteMetadataEnvelope.serializer(), envelope))
+        if (full.length <= SAFE_MAX_CAPTION_CHARS) return full
+
+        val stripped = envelope.copy(
+            albumName = null,
+            sha256Hash = envelope.sha256Hash?.take(16)
+        )
+        val medium = encodeMetadataCaption(json.encodeToString(RemoteMetadataEnvelope.serializer(), stripped))
+        if (medium.length <= SAFE_MAX_CAPTION_CHARS) return medium
+
+        val safeName = envelope.originalName?.take(48) ?: envelope.name?.take(48)
+        val minimal = RemoteMetadataEnvelope(
+            opId = envelope.opId.take(16),
+            entityType = envelope.entityType,
+            timestampMs = envelope.timestampMs,
+            fileId = envelope.fileId,
+            parentFolderId = envelope.parentFolderId,
+            name = safeName,
+            originalName = safeName,
+            mimeType = envelope.mimeType,
+            sizeBytes = envelope.sizeBytes,
+            capturedAtMs = envelope.capturedAtMs,
+            addedAtMs = envelope.addedAtMs,
+            uploadedAtMs = envelope.uploadedAtMs
+        )
+        val encodedMin = encodeMetadataCaption(json.encodeToString(RemoteMetadataEnvelope.serializer(), minimal))
+        return if (encodedMin.length <= 1020) encodedMin else encodedMin.take(1020)
+    }
+
+    /**
+     * Decodes both compact KD_SYNC_V1. tokens and legacy TELEGRIVE_META_V1: plaintext JSON captions.
+     */
+    fun decodeMetadataPayload(rawText: String?): String? {
+        if (rawText.isNullOrBlank()) return null
+        return when {
+            rawText.startsWith(COMPACT_METADATA_PREFIX) -> {
+                val b64 = rawText.removePrefix(COMPACT_METADATA_PREFIX).trim()
+                runCatching {
+                    String(java.util.Base64.getUrlDecoder().decode(b64), Charsets.UTF_8)
+                }.getOrNull()
+            }
+            rawText.startsWith(METADATA_MESSAGE_PREFIX) -> {
+                rawText.removePrefix(METADATA_MESSAGE_PREFIX)
+            }
+            else -> null
+        }
+    }
 }
 
 @Serializable
@@ -41,6 +122,7 @@ enum class FileCategory(val label: String) {
 }
 
 enum class SortField {
+    CAPTURED_AT,
     NAME,
     SIZE,
     CREATED_AT,
@@ -54,7 +136,7 @@ enum class SortDirection {
 }
 
 data class SortOption(
-    val field: SortField = SortField.MODIFIED_AT,
+    val field: SortField = SortField.CAPTURED_AT,
     val direction: SortDirection = SortDirection.DESC
 )
 
@@ -79,13 +161,16 @@ enum class LicensePlanType(val label: String) {
     CUSTOM("Custom")
 }
 
-enum class LicenseStatus(val label: String) {
-    UNLICENSED("No Active License"),
-    ACTIVE("Active"),
-    EXPIRING_SOON("Expiring Soon"),
-    EXPIRED("Expired (Locked)"),
-    REVOKED("Revoked"),
-    INVALID("Invalid")
+enum class LicenseStatus(val label: String, val badgeLabel: String) {
+    UNLICENSED("No Active License", "UNLICENSED"),
+    ACTIVE("Valid • Active", "VALID"),
+    EXPIRING_SOON("Valid • Expiring Soon", "VALID"),
+    EXPIRED("Expired (Locked)", "EXPIRED"),
+    REVOKED("Revoked", "REVOKED"),
+    INVALID_SIGNATURE("Invalid Signature", "INVALID SIGNATURE"),
+    DEVICE_MISMATCH("Device Mismatch", "DEVICE MISMATCH"),
+    ACCOUNT_MISMATCH("Account Mismatch", "ACCOUNT MISMATCH"),
+    INVALID("Invalid License", "INVALID")
 }
 
 @Serializable
@@ -99,15 +184,19 @@ data class LicensePayload(
     val activatedAtEpochMs: Long,
     val expiresAtEpochMs: Long,
     val version: Int = 1,
-    val note: String = ""
+    val note: String = "",
+    val boundPhoneHash: String = "",
+    val boundDeviceIdHash: String = "",
+    val durationMonths: Int = 0,
+    val planTierId: String = "",
+    val planSecretTag: String = ""
 ) {
     /**
-     * Canonical deterministic payload string signed by the owner's Ed25519 private key.
-     * Both the customer verification module and the standalone owner License Generator use
-     * this exact canonical format.
+     * Legacy pipe-delimited canonical signing string preserved solely for verifying
+     * pre-existing Ed25519-signed v1/v2 KDV1/TGV1 certificates during migration.
      */
     fun canonicalSigningString(): String {
-        return listOf(
+        val base = listOf(
             "v=$version",
             "id=$licenseId",
             "uid=$telegramUserId",
@@ -117,7 +206,82 @@ data class LicensePayload(
             "iat=$issuedAtEpochMs",
             "act=$activatedAtEpochMs",
             "exp=$expiresAtEpochMs"
-        ).joinToString("|")
+        )
+        val hasV2Fields = version >= 2 ||
+            boundPhoneHash.isNotEmpty() ||
+            boundDeviceIdHash.isNotEmpty() ||
+            durationMonths > 0 ||
+            planTierId.isNotEmpty() ||
+            planSecretTag.isNotEmpty()
+        return if (!hasV2Fields) {
+            base.joinToString("|")
+        } else {
+            (base + listOf(
+                "phone=$boundPhoneHash",
+                "dev=$boundDeviceIdHash",
+                "months=$durationMonths",
+                "tier=$planTierId",
+                "psec=$planSecretTag"
+            )).joinToString("|")
+        }
+    }
+
+    /**
+     * Deterministic canonical UTF-8 JSON serialization covering every security-relevant
+     * license field in strict alphabetical key order (RFC 8259 / JCS compatible).
+     * Modifying any single field invalidates the Ed25519 signature.
+     */
+    fun canonicalJsonSigningString(): String {
+        return buildString {
+            append('{')
+            append("\"activatedAtEpochMs\":").append(activatedAtEpochMs).append(',')
+            append("\"boundDeviceIdHash\":").append(quoteJson(boundDeviceIdHash)).append(',')
+            append("\"boundPhoneHash\":").append(quoteJson(boundPhoneHash)).append(',')
+            append("\"durationMonths\":").append(durationMonths).append(',')
+            append("\"expiresAtEpochMs\":").append(expiresAtEpochMs).append(',')
+            append("\"issuedAtEpochMs\":").append(issuedAtEpochMs).append(',')
+            append("\"licenseId\":").append(quoteJson(licenseId)).append(',')
+            append("\"note\":").append(quoteJson(note)).append(',')
+            append("\"planName\":").append(quoteJson(planName)).append(',')
+            append("\"planSecretTag\":").append(quoteJson(planSecretTag)).append(',')
+            append("\"planTierId\":").append(quoteJson(planTierId)).append(',')
+            append("\"planType\":").append(quoteJson(planType.name)).append(',')
+            append("\"quotaBytes\":").append(quotaBytes).append(',')
+            append("\"telegramUserId\":").append(telegramUserId).append(',')
+            append("\"version\":").append(version)
+            append('}')
+        }
+    }
+
+    fun canonicalSigningMessage(): String {
+        return if (version >= 3) canonicalJsonSigningString() else canonicalSigningString()
+    }
+
+    companion object {
+        private fun quoteJson(value: String): String {
+            val sb = StringBuilder(value.length + 2)
+            sb.append('"')
+            for (ch in value) {
+                when (ch) {
+                    '"' -> sb.append("\\\"")
+                    '\\' -> sb.append("\\\\")
+                    '\b' -> sb.append("\\b")
+                    '\u000C' -> sb.append("\\f")
+                    '\n' -> sb.append("\\n")
+                    '\r' -> sb.append("\\r")
+                    '\t' -> sb.append("\\t")
+                    else -> {
+                        if (ch.code < 0x20) {
+                            sb.append("\\u%04x".format(ch.code))
+                        } else {
+                            sb.append(ch)
+                        }
+                    }
+                }
+            }
+            sb.append('"')
+            return sb.toString()
+        }
     }
 }
 
@@ -174,17 +338,26 @@ object DefaultPricingCatalog {
     const val TB = 1024L * GB
 
     val initialTiers: List<PricingTier> = listOf(
-        PricingTier("tier_kiddo", "Kiddo (10 GB)", 10L * GB, 0L, 0, "Forever Free (Active by Default)", 0, null, null, true),
-        PricingTier("tier_50gb", "Vanta Pulse (50 GB)", 50L * GB, 5_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_100gb", "Nebula Vault (100 GB)", 100L * GB, 10_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_250gb", "Quantum Core (250 GB)", 250L * GB, 22_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_500gb", "Aether Cloud (500 GB)", 500L * GB, 40_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_1tb", "Eternity Prime (1 TB)", 1L * TB, 70_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_2tb", "Titan Infinite (2 TB)", 2L * TB, 120_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_5tb", "Cosmos Titan (5 TB)", 5L * TB, 240_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
-        PricingTier("tier_10tb", "Galaxy Supreme (10 TB)", 10L * TB, 400_000L, 25, "🔥 Forever 30% Off Sale", 30, null, null, true),
+        PricingTier("tier_free", "Free Core (Unlimited Telegram Storage)", Long.MAX_VALUE / 4, 0L, 0, "Free Forever — features only", 0, null, null, true),
+        PricingTier("tier_pro_monthly", "Pro Monthly (Placeholder)", Long.MAX_VALUE / 4, 3_000L, 0, "Features only • No storage limit", 0, 30, 3_000L, true),
+        PricingTier("tier_pro_yearly", "Pro Yearly (Placeholder)", Long.MAX_VALUE / 4, 2_417L, 0, "29,000 MMK / yr placeholder", 0, 365, 29_000L, true),
+        PricingTier("tier_student", "Student (Placeholder)", Long.MAX_VALUE / 4, 1_500L, 0, "1,500 MMK / mo placeholder", 0, 30, 1_500L, true),
+        PricingTier("tier_lifetime", "Lifetime First 500 (Placeholder)", Long.MAX_VALUE / 4, 79_000L, 0, "One-time placeholder", 0, 36500, 79_000L, true),
     )
 }
+
+@Serializable
+data class PriceAnnouncement(
+    val id: String = "",
+    val title: String = "",
+    val message: String = "",
+    val highlightBadge: String = "Plan Update",
+    val effectiveNote: String = "",
+    val changedSummary: String = "",
+    val aiGenerated: Boolean = true,
+    val publishedAtEpochMs: Long = 0L,
+    val publishedByUid: String = ""
+)
 
 data class TelegramUser(
     val userId: Long,
@@ -262,7 +435,28 @@ data class RemoteMetadataEnvelope(
     val albumName: String? = null,
     val thumbnailMessageId: Long? = null,
     val isFavorite: Boolean? = null,
+    val isHiddenFromPhotos: Boolean? = null,
     val isTrashed: Boolean? = null,
     val isPrivateSpace: Boolean? = null,
-    val isEncryptedClientSide: Boolean? = null
+    val isEncryptedClientSide: Boolean? = null,
+    val originalName: String? = null,
+    val capturedAtMs: Long? = null,
+    val addedAtMs: Long? = null,
+    val uploadedAtMs: Long? = null
+)
+
+@Serializable
+data class TelegramAppUpdateEnvelope(
+    val version: String,
+    val versionCode: Int,
+    val releaseName: String,
+    val releaseNotes: String = "",
+    val sha256: String = "",
+    val apkSizeBytes: Long = 0L,
+    val mandatoryUpdate: Boolean = false,
+    val minimumSupportedVersionCode: Int = 1,
+    val publishedAtEpochMs: Long = 0L,
+    val channel: String = "production",
+    val updatesEnabled: Boolean = true,
+    val packageName: String = "com.kiloodrive.mm.app"
 )

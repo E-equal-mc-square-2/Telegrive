@@ -16,11 +16,14 @@ import com.example.domain.model.RemoteMetadataEnvelope
 import com.example.domain.model.RevocationListPayload
 import com.example.domain.model.SignedLicenseCertificate
 import com.example.domain.model.SignedRevocationList
+import com.example.domain.model.TelegramAppUpdateEnvelope
 import com.example.domain.model.TelegramAuthStep
 import com.example.domain.model.TelegramUser
 import com.example.domain.model.TelegriveConstants
 import com.example.domain.telegram.RemoteChannelSnapshot
 import com.example.domain.telegram.RemoteFileRecord
+import com.example.domain.telegram.TelegramChannelAppUpdate
+import com.example.domain.telegram.TelegramChannelOption
 import com.example.domain.telegram.TelegramGateway
 import com.example.domain.telegram.TelegramUploadResult
 import com.example.security.Ed25519LicenseVerifier
@@ -292,25 +295,64 @@ class TelegriveCoreTest {
     }
 
     @Test
-    fun `configurable pricing catalog seeds defaults and persists edits`() = runBlocking {
+    fun `configurable pricing catalog seeds honest feature-only defaults and preserves edits`() = runBlocking {
         val pricingRepo = PricingRepository(db.pricingDao())
         pricingRepo.ensureSeeded()
         val initial = pricingRepo.tiers.first()
-        assertEquals(9, initial.size)
-        assertEquals("Kiddo (10 GB)", initial[0].label)
-        assertEquals("Vanta Pulse (50 GB)", initial[1].label)
-        assertEquals("Eternity Prime (1 TB)", initial[5].label)
-        assertEquals(5_000L, initial[1].monthlyPriceMmk)
-        assertEquals(3_500L, initial[1].effectiveMonthlyPriceMmk())
-        assertEquals(25, initial[1].yearlyDiscountPercent)
-        assertEquals(31_500L, initial[1].effectiveYearlyPriceMmk())
+        assertEquals(5, initial.size)
+        assertEquals("tier_free", initial[0].id)
+        assertEquals(0L, initial[0].monthlyPriceMmk)
+        assertEquals("tier_pro_monthly", initial[1].id)
+        assertEquals(3_000L, initial[1].monthlyPriceMmk)
+        assertEquals("tier_pro_yearly", initial[2].id)
+        assertEquals("tier_student", initial[3].id)
 
-        val edited = initial.first().copy(monthlyPriceMmk = 4_000L, promoLabel = "Promo", promoDiscountPercent = 10, isEnabled = false)
+        val lifetime = initial.last()
+        assertEquals("tier_lifetime", lifetime.id)
+        assertEquals(79_000L, lifetime.monthlyPriceMmk)
+
+        val edited = lifetime.copy(monthlyPriceMmk = 69_000L, promoLabel = "Limited Launch", promoDiscountPercent = 10, isEnabled = true)
         pricingRepo.saveTier(edited)
+        pricingRepo.ensureSeeded()
         val after = pricingRepo.tiers.first().first { it.id == edited.id }
-        assertEquals(4_000L, after.monthlyPriceMmk)
-        assertEquals(3_600L, after.effectiveMonthlyPriceMmk())
-        assertFalse(after.isEnabled)
+        assertEquals(69_000L, after.monthlyPriceMmk)
+        assertEquals(62_100L, after.effectiveMonthlyPriceMmk())
+
+        licenseRepo.generateOwnerOfflineKeypair(TelegriveConstants.OWNER_TELEGRAM_USER_ID)
+        val issued = licenseRepo.issueOfflinePhoneBoundKey(
+            com.example.security.OfflineKeyIssueRequest(
+                tierId = lifetime.id,
+                planName = lifetime.label,
+                quotaBytes = lifetime.quotaBytes,
+                phoneNumber = "+959777888999",
+                durationMonths = 1,
+                amountMmk = after.effectiveMonthlyPriceMmk()
+            ),
+            ownerUserId = TelegriveConstants.OWNER_TELEGRAM_USER_ID
+        ).getOrThrow()
+        assertTrue(issued.token.startsWith("KDV1."))
+    }
+
+    @Test
+    fun `price announcement persists and tracks dismissal in preferences`() = runBlocking {
+        val prefs = com.example.data.preferences.TelegrivePreferences(context)
+        val announcement = com.example.domain.model.PriceAnnouncement(
+            id = "ann_test_500tb",
+            title = "Cosmic Galaxy 500 TB Plan Live",
+            message = "Get 500 TB cloud storage at 560,000 MMK/mo with 30% promo discount.",
+            highlightBadge = "500 TB Launch",
+            effectiveNote = "Effective immediately",
+            changedSummary = "Cosmic Galaxy 500 TB: 560,000 MMK/mo",
+            aiGenerated = true,
+            publishedAtEpochMs = 1_700_000_000_000L
+        )
+        prefs.setLatestPriceAnnouncement(announcement)
+        val loaded = prefs.state.first()
+        assertEquals(announcement, loaded.latestPriceAnnouncement)
+
+        prefs.dismissPriceAnnouncement(announcement.id)
+        val afterDismiss = prefs.state.first()
+        assertEquals(announcement.id, afterDismiss.dismissedAnnouncementId)
     }
 
     @Test
@@ -391,7 +433,11 @@ class TelegriveCoreTest {
         serverThread.start()
 
         val verifier = com.example.data.update.ApkChecksumVerifier(context)
-        val downloader = com.example.data.update.ApkDownloader(context, verifier)
+        val downloader = com.example.data.update.ApkDownloader(
+            context = context,
+            verifier = verifier,
+            allowLoopbackHttpForTests = true
+        )
         val metadata = com.example.data.update.UpdateMetadata(
             version = "9.9.9",
             versionCode = 99999,
@@ -411,9 +457,239 @@ class TelegriveCoreTest {
         resultFile.delete()
         Unit
     }
+
+    @Test
+    fun `offline KDV1 phone-bound key unlocks for matching phone blocks second person and validates per-plan secret`() {
+        val now = 1_700_000_000_000L
+        licenseRepo.setPublicKeyForTesting(null)
+        licenseRepo.clearLocalLicenseBinding()
+        licenseRepo.generateOwnerOfflineKeypair()
+
+        val issued = licenseRepo.issueOfflinePhoneBoundKey(
+            com.example.security.OfflineKeyIssueRequest(
+                tierId = "tier_500gb",
+                planName = "Aether Cloud (500 GB)",
+                quotaBytes = 500L * DefaultPricingCatalog.GB,
+                phoneNumber = "+959 123 45678",
+                durationMonths = 6,
+                customerName = "Kyaw",
+                customerHandle = "@buyer",
+                amountMmk = 168_000L,
+                paymentMethod = "KBZPay",
+                nowEpochMs = now
+            )
+        ).getOrThrow()
+
+        assertTrue(issued.token.startsWith("KDV1."))
+
+        // 1. Customer logs in with Myanmar local format 0912345678 -> normalized match succeeds
+        val okEval = licenseRepo.activateLicense(
+            rawInput = issued.token,
+            authenticatedUserId = 777777L,
+            nowEpochMs = now,
+            authenticatedPhoneNumber = "0912345678"
+        ).getOrThrow()
+        assertEquals(LicenseStatus.ACTIVE, okEval.status)
+        assertTrue(okEval.isPremiumUnlocked)
+        assertTrue((okEval.daysRemaining ?: 0L) >= 175L)
+
+        // 2. A second person with a different phone number CANNOT reuse the same key
+        val secondPerson = licenseRepo.activateLicense(
+            rawInput = issued.token,
+            authenticatedUserId = 888888L,
+            nowEpochMs = now,
+            authenticatedPhoneNumber = "+95988887777"
+        )
+        assertTrue(secondPerson.isFailure)
+        assertTrue(secondPerson.exceptionOrNull()?.message?.contains("Account mismatch") == true)
+
+        // 3. Tampering with the per-plan secret or payload invalidates the Ed25519 signature immediately
+        val parsed = Ed25519LicenseVerifier.parseCertificate(issued.token).getOrThrow()
+        val forgedPlanSecret = parsed.copy(
+            payload = parsed.payload.copy(planSecretTag = "0000000000000000")
+        )
+        assertEquals(
+            LicenseStatus.INVALID_SIGNATURE,
+            Ed25519LicenseVerifier.evaluateLicense(
+                certificate = forgedPlanSecret,
+                authenticatedTelegramUserId = 777777L,
+                revokedLicenseIds = emptySet(),
+                nowEpochMs = now,
+                authenticatedPhoneNumber = "+95912345678",
+                additionalTrustedPublicKeys = listOfNotNull(licenseRepo.ownerOfflinePublicKeySpki.value)
+            ).status
+        )
+
+        // 4. Owner revoking the issued offline key immediately locks it
+        licenseRepo.toggleOfflineIssuedRevocation(issued.licenseId, revoke = true)
+        val afterRevoke = licenseRepo.evaluateForUser(
+            authenticatedUserId = 777777L,
+            nowEpochMs = now,
+            authenticatedPhoneNumber = "0912345678"
+        )
+        assertEquals(LicenseStatus.REVOKED, afterRevoke.status)
+        assertFalse(afterRevoke.isPremiumUnlocked)
+    }
+
+    @Test
+    fun `owner 2140020900 keypair generation enforces owner auth and checker validates matching public key`() {
+        val now = 1_700_000_000_000L
+        licenseRepo.setPublicKeyForTesting(null)
+        licenseRepo.clearLocalLicenseBinding()
+        licenseRepo.clearLocalActivationsForTesting()
+
+        // Non-owner cannot generate owner keypair
+        val nonOwnerAttempt = runCatching { licenseRepo.generateOwnerOfflineKeypair(123456L) }
+        assertTrue(nonOwnerAttempt.isFailure)
+
+        // Owner 2140020900 generates a secure Ed25519 signing keypair
+        val bundle = licenseRepo.generateOwnerOfflineKeypair(TelegriveConstants.OWNER_TELEGRAM_USER_ID)
+        assertTrue(bundle.publicKeySpkiBase64.isNotBlank())
+
+        val issued = licenseRepo.issueOfflinePhoneBoundKey(
+            com.example.security.OfflineKeyIssueRequest(
+                tierId = "tier_100gb",
+                planName = "Nebula Vault (100 GB)",
+                quotaBytes = 100L * DefaultPricingCatalog.GB,
+                phoneNumber = "00959444555666",
+                durationMonths = 3,
+                nowEpochMs = now
+            ),
+            ownerUserId = TelegriveConstants.OWNER_TELEGRAM_USER_ID
+        ).getOrThrow()
+
+        // Client repository configured with the owner's exported public key verifies offline cleanly
+        val customerRepo = LicenseRepository(vault).apply {
+            allowLocalVaultPublicKey = false
+            setPublicKeyForTesting(bundle.publicKeySpkiBase64)
+        }
+        val eval = customerRepo.activateLicense(
+            rawInput = issued.token,
+            authenticatedUserId = 987654L,
+            nowEpochMs = now,
+            authenticatedPhoneNumber = "09444555666"
+        ).getOrThrow()
+        assertEquals(LicenseStatus.ACTIVE, eval.status)
+        assertTrue(eval.isPremiumUnlocked)
+
+        // Checker accepts both KDV1. token and raw Base64 using trusted public key
+        val rawBase64 = issued.token.removePrefix("KDV1.")
+        val reportMatch = com.example.security.Ed25519OfflineKeyIssuer.inspectAndVerifyKey(
+            rawTokenOrBase64 = rawBase64,
+            testPhoneNumber = "+959444555666",
+            revokedLicenseIds = emptySet(),
+            additionalTrustedPublicKeys = listOf(bundle.publicKeySpkiBase64),
+            nowEpochMs = now
+        )
+        assertTrue(reportMatch.parsedSuccessfully)
+        assertTrue(reportMatch.signatureValid)
+        assertTrue(reportMatch.planSecretValid)
+        assertTrue(reportMatch.phoneMatchStatus.startsWith("Matches"))
+
+        val reportMismatch = com.example.security.Ed25519OfflineKeyIssuer.inspectAndVerifyKey(
+            rawTokenOrBase64 = issued.token,
+            testPhoneNumber = "+959111222333",
+            revokedLicenseIds = emptySet(),
+            additionalTrustedPublicKeys = listOf(bundle.publicKeySpkiBase64),
+            nowEpochMs = now
+        )
+        assertTrue(reportMismatch.phoneMatchStatus.startsWith("Mismatch"))
+    }
+
+    @Test
+    fun `permanent delete removes all channel messages for fileId without posting delete tombstone`() = runBlocking {
+        storageRepo.ensureDefaultFolders()
+        val channelId = fakeGateway.createStorageChannel().getOrThrow()
+
+        val sampleFile = File(context.cacheDir, "delete_me.txt").apply {
+            writeText("Content to delete cleanly")
+        }
+        val queued = storageRepo.queueLocalFileUpload(
+            file = sampleFile,
+            mimeType = "text/plain",
+            folderId = TelegriveConstants.ROOT_FOLDER_ID,
+            isPrivateSpace = false,
+            encryptClientSide = false,
+            requiresWifi = false
+        )
+        syncEngine.processQueue(channelId, isPremiumUnlocked = true, wifiOnlyGlobal = false).getOrThrow()
+
+        // Trash & restore should edit caption in-place instead of posting extra FILE_PATCH message
+        storageRepo.moveToTrash(queued.id)
+        syncEngine.processQueue(channelId, isPremiumUnlocked = true, wifiOnlyGlobal = false).getOrThrow()
+        assertTrue(fakeGateway.editedCaptionMessageIds.isNotEmpty())
+        assertTrue(fakeGateway.storedEnvelopes.none { it.entityType == "FILE_PATCH" && it.fileId == queued.id })
+
+        // Now permanently delete -> deletes file message from Telegram and posts zero DELETE messages
+        storageRepo.deletePermanently(queued.id)
+        syncEngine.processQueue(channelId, isPremiumUnlocked = true, wifiOnlyGlobal = false).getOrThrow()
+
+        assertTrue(fakeGateway.deletedMessageIds.isNotEmpty())
+        assertTrue(fakeGateway.storedFiles.none { it.captionEnvelope?.fileId == queued.id })
+        assertTrue(fakeGateway.storedEnvelopes.none { it.entityType == "DELETE" && it.fileId == queued.id })
+    }
+
+    @Test
+    fun `private telegram update channel publishes and retrieves app releases`() = runBlocking {
+        val updateChannelId = fakeGateway.createAppUpdateChannel().getOrThrow()
+        val apkFile = File(context.cacheDir, "test_update.apk").apply { writeText("APK_BYTES") }
+        val envelope = TelegramAppUpdateEnvelope(
+            version = "2.0.0",
+            versionCode = 20000,
+            releaseName = "KilooDrive v2.0.0",
+            releaseNotes = "New update via private channel",
+            sha256 = "deadbeef",
+            apkSizeBytes = apkFile.length(),
+            mandatoryUpdate = false,
+            minimumSupportedVersionCode = 1,
+            publishedAtEpochMs = System.currentTimeMillis()
+        )
+        fakeGateway.publishAppUpdateToChannel(updateChannelId, apkFile, envelope) { }
+        val releases = fakeGateway.fetchChannelAppUpdates(updateChannelId).getOrThrow()
+        assertEquals(1, releases.size)
+        assertEquals("2.0.0", releases.first().envelope.version)
+        assertEquals(20000, releases.first().envelope.versionCode)
+    }
+
+    @Test
+    fun `compact KD_SYNC_V1 token hides raw JSON in captions and decodes legacy TELEGRIVE_META_V1 losslessly`() = runBlocking {
+        storageRepo.ensureDefaultFolders()
+        val channelId = fakeGateway.createStorageChannel().getOrThrow()
+
+        val sampleFile = File(context.cacheDir, "vault_photo.jpg").apply {
+            writeText("JPEG_BYTES_SAMPLE")
+        }
+        val queued = storageRepo.queueLocalFileUpload(
+            file = sampleFile,
+            mimeType = "image/jpeg",
+            folderId = TelegriveConstants.ROOT_FOLDER_ID,
+            isPrivateSpace = false,
+            encryptClientSide = false,
+            requiresWifi = false
+        )
+        syncEngine.processQueue(channelId, isPremiumUnlocked = true, wifiOnlyGlobal = false).getOrThrow()
+
+        val uploadedCaption = fakeGateway.lastUploadedCaption
+        assertNotNull(uploadedCaption)
+        assertTrue(uploadedCaption!!.startsWith(TelegriveConstants.COMPACT_METADATA_PREFIX))
+        assertFalse(uploadedCaption.contains("TELEGRIVE_META_V1"))
+        assertFalse(uploadedCaption.contains("\"sha256Hash\""))
+        assertFalse(uploadedCaption.contains("\"entityType\""))
+
+        // Legacy TELEGRIVE_META_V1: and new KD_SYNC_V1. both decode to the exact same envelope JSON without any key
+        val decodedNewJson = TelegriveConstants.decodeMetadataPayload(uploadedCaption)
+        assertNotNull(decodedNewJson)
+        val decodedNewEnv = json.decodeFromString<RemoteMetadataEnvelope>(decodedNewJson!!)
+        assertEquals(queued.id, decodedNewEnv.fileId)
+        assertEquals("vault_photo.jpg", decodedNewEnv.name)
+
+        val legacyCaption = "${TelegriveConstants.METADATA_MESSAGE_PREFIX}$decodedNewJson"
+        val decodedLegacyJson = TelegriveConstants.decodeMetadataPayload(legacyCaption)
+        assertEquals(decodedNewJson, decodedLegacyJson)
+    }
 }
 
-private class FakeTestTelegramGateway : TelegramGateway {
+internal class FakeTestTelegramGateway : TelegramGateway {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val _authStep = MutableStateFlow<TelegramAuthStep>(TelegramAuthStep.Initializing)
     override val authStep: StateFlow<TelegramAuthStep> = _authStep
@@ -421,10 +697,15 @@ private class FakeTestTelegramGateway : TelegramGateway {
     private val updates = MutableSharedFlow<RemoteMetadataEnvelope>(extraBufferCapacity = 16)
 
     var channelId: Long = 0L
+    var updateChannelId: Long = 0L
     var nextMsgId: Long = 100L
     val storedFiles = mutableListOf<RemoteFileRecord>()
     val storedEnvelopes = mutableListOf<RemoteMetadataEnvelope>()
+    val storedEnvelopeMsgIds = mutableMapOf<String, MutableList<Long>>()
+    val editedCaptionMessageIds = mutableListOf<Long>()
     val deletedMessageIds = mutableListOf<Long>()
+    val channelUpdates = mutableListOf<TelegramChannelAppUpdate>()
+    var lastUploadedCaption: String? = null
 
     private val testUser = TelegramUser(424242L, "Kyaw", "Zayar", "kyaw_tg", "+95912345678")
 
@@ -477,15 +758,14 @@ private class FakeTestTelegramGateway : TelegramGateway {
         localFile: File,
         fileName: String,
         captionMetadata: String,
-        onProgress: (Int) -> Unit
+        onProgress: (Int) -> Unit,
+        thumbnailFile: File?
     ): Result<TelegramUploadResult> {
         val msgId = nextMsgId++
-        val env = if (captionMetadata.startsWith(TelegriveConstants.METADATA_MESSAGE_PREFIX)) {
-            runCatching {
-                json.decodeFromString<RemoteMetadataEnvelope>(
-                    captionMetadata.removePrefix(TelegriveConstants.METADATA_MESSAGE_PREFIX)
-                )
-            }.getOrNull()
+        lastUploadedCaption = captionMetadata
+        val payloadJson = TelegriveConstants.decodeMetadataPayload(captionMetadata)
+        val env = if (payloadJson != null) {
+            runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }.getOrNull()
         } else null
         storedFiles.add(
             RemoteFileRecord(
@@ -506,7 +786,35 @@ private class FakeTestTelegramGateway : TelegramGateway {
     override suspend fun sendMetadataEnvelope(channelId: Long, envelopeJson: String): Result<Long> {
         val env = json.decodeFromString<RemoteMetadataEnvelope>(envelopeJson)
         storedEnvelopes.add(env)
-        return Result.success(nextMsgId++)
+        val msgId = nextMsgId++
+        env.fileId?.let { fid ->
+            storedEnvelopeMsgIds.getOrPut(fid) { mutableListOf() }.add(msgId)
+        }
+        return Result.success(msgId)
+    }
+
+    override suspend fun editFileMetadataCaption(
+        channelId: Long,
+        messageId: Long,
+        captionMetadata: String
+    ): Result<Unit> {
+        val payloadJson = TelegriveConstants.decodeMetadataPayload(captionMetadata)
+        val env = if (payloadJson != null) {
+            runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }.getOrNull()
+        } else null
+        val idx = storedFiles.indexOfFirst { it.telegramMessageId == messageId }
+        if (idx >= 0) {
+            editedCaptionMessageIds.add(messageId)
+            storedFiles[idx] = storedFiles[idx].copy(captionEnvelope = env)
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun findAllMessageIdsForFile(channelId: Long, fileId: String): Result<List<Long>> {
+        val ids = linkedSetOf<Long>()
+        storedFiles.filter { it.captionEnvelope?.fileId == fileId }.forEach { ids.add(it.telegramMessageId) }
+        storedEnvelopeMsgIds[fileId]?.let { ids.addAll(it) }
+        return Result.success(ids.toList())
     }
 
     override suspend fun downloadFile(
@@ -534,7 +842,53 @@ private class FakeTestTelegramGateway : TelegramGateway {
 
     override suspend fun deleteMessagesPermanently(channelId: Long, messageIds: List<Long>): Result<Unit> {
         deletedMessageIds.addAll(messageIds)
+        storedFiles.removeAll { it.telegramMessageId in messageIds }
         return Result.success(Unit)
+    }
+
+    override suspend fun listAvailableChannels(): Result<List<TelegramChannelOption>> {
+        val list = mutableListOf<TelegramChannelOption>()
+        if (channelId != 0L) {
+            list.add(TelegramChannelOption(channelId, TelegriveConstants.STORAGE_CHANNEL_TITLE, false))
+        }
+        if (updateChannelId != 0L) {
+            list.add(TelegramChannelOption(updateChannelId, TelegriveConstants.UPDATE_CHANNEL_TITLE, true))
+        }
+        return Result.success(list)
+    }
+
+    override suspend fun findAppUpdateChannel(preferredChannelId: Long): Result<Long?> {
+        return Result.success(updateChannelId.takeIf { it != 0L })
+    }
+
+    override suspend fun createAppUpdateChannel(): Result<Long> {
+        if (updateChannelId == 0L) updateChannelId = -10077665544L
+        return Result.success(updateChannelId)
+    }
+
+    override suspend fun publishAppUpdateToChannel(
+        channelId: Long,
+        apkFile: File,
+        envelope: TelegramAppUpdateEnvelope,
+        onProgress: (Int) -> Unit
+    ): Result<Long> {
+        val msgId = nextMsgId++
+        channelUpdates.add(
+            TelegramChannelAppUpdate(
+                channelId = channelId,
+                messageId = msgId,
+                telegramFileId = msgId.toInt(),
+                telegramRemoteFileId = "apk_remote_$msgId",
+                fileName = apkFile.name,
+                envelope = envelope
+            )
+        )
+        onProgress(100)
+        return Result.success(msgId)
+    }
+
+    override suspend fun fetchChannelAppUpdates(channelId: Long): Result<List<TelegramChannelAppUpdate>> {
+        return Result.success(channelUpdates.filter { it.channelId == channelId }.sortedByDescending { it.envelope.versionCode })
     }
 
     override fun observeIncomingMetadataUpdates(): Flow<RemoteMetadataEnvelope> = updates

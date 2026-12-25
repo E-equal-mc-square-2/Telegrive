@@ -6,6 +6,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import com.example.data.update.ApkChecksumVerifier
+import com.example.domain.model.PriceAnnouncement
+import com.example.domain.model.PricingTier
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.DocumentSnapshot
@@ -44,7 +46,7 @@ class OwnerRepository(
 ) {
     companion object {
         const val MAX_APK_BYTES = 262_144_000L // 250 MB hard limit
-        const val EXPECTED_PACKAGE = "com.telegrive.mm.app"
+        const val EXPECTED_PACKAGE = "com.kiloodrive.mm.app"
     }
 
     private val storageHttpClient = OkHttpClient.Builder()
@@ -52,6 +54,8 @@ class OwnerRepository(
         .writeTimeout(120, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
+
+    fun hasSignedInUser(): Boolean = authProvider()?.currentUser != null
 
     private fun requireUid(): String {
         return authProvider()?.currentUser?.uid
@@ -619,6 +623,56 @@ class OwnerRepository(
         }
         return backendClient.callFunction("validateLicense", payload).map { el ->
             BackendFunctionsClient.json.decodeFromJsonElement<ValidateLicenseResultDto>(el)
+        }
+    }
+
+    // --- Global Pricing Catalog & AI Price-Change Announcements ---
+
+    fun observePricingCatalog(): Flow<PricingCatalogDoc?> = callbackFlow {
+        val db = runCatching { requireUid(); requireDb() }.getOrElse {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val docRef = db.collection("pricingCatalog").document("current")
+        val sub = docRef.addSnapshotListener { snap, error ->
+            if (error != null) {
+                close(error)
+                return@addSnapshotListener
+            }
+            val parsed = snap?.toObject(PricingCatalogDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            trySend(parsed)
+        }
+        awaitClose { sub.remove() }
+    }
+
+    suspend fun publishPricingCatalog(
+        tiers: List<PricingTier>,
+        announcement: PriceAnnouncement
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val uid = requireUid()
+            val db = requireDb()
+            val doc = PricingCatalogDoc(
+                catalogVersion = 1,
+                tiers = tiers.take(25).map { PricingTierFirestoreItem.fromDomain(it) },
+                announcementId = announcement.id.take(80),
+                announcementTitle = announcement.title.take(160),
+                announcementMessage = announcement.message.take(1200),
+                announcementBadge = announcement.highlightBadge.take(60),
+                effectiveNote = announcement.effectiveNote.take(240),
+                changedSummary = announcement.changedSummary.take(400),
+                aiGenerated = announcement.aiGenerated,
+                publishedAtEpochMs = announcement.publishedAtEpochMs.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                updatedByUid = uid,
+                updatedAt = null
+            )
+            db.collection("pricingCatalog").document("current").set(doc).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }

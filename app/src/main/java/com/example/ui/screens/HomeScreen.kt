@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -56,6 +57,7 @@ import com.example.domain.model.LicenseStatus
 import com.example.domain.model.StorageBreakdown
 import com.example.domain.model.SyncStatus
 import com.example.domain.model.TelegramUser
+import com.example.ui.components.CloudFilePreviewThumbnail
 import com.example.ui.components.CloudFileRowItem
 import com.example.ui.components.EmptyCloudState
 import com.example.ui.components.GlassCard
@@ -63,6 +65,7 @@ import com.example.ui.components.LiquidDivider
 import com.example.ui.components.LiquidSecondaryButton
 import com.example.ui.components.LiquidSectionContainer
 import com.example.ui.components.LiquidSectionHeader
+import com.example.ui.components.PriceAnnouncementCard
 import com.example.ui.components.StorageQuotaCard
 import com.example.ui.components.isDarkGlassTheme
 import com.example.ui.theme.StatusAmber
@@ -89,6 +92,12 @@ fun HomeScreen(
     onResumeOp: (String) -> Unit,
     onRetryFailed: () -> Unit,
     onRunBackupNow: () -> Unit,
+    onDismissAnnouncement: (String) -> Unit = {},
+    onRequestPreview: (CloudFileEntity) -> Unit = {},
+    onOpenFileActions: (CloudFileEntity) -> Unit = {},
+    backupAlbumCount: Int = 0,
+    mediaAccessGranted: Boolean = false,
+    deviceMediaCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val filePicker = rememberLauncherForActivityResult(
@@ -103,7 +112,12 @@ fun HomeScreen(
         if (uris.isNotEmpty()) onUploadUris(uris)
     }
 
-    val recentPhotos = publicFiles.filter { it.category == FileCategory.IMAGE.name }.take(8)
+    val recentPhotos = publicFiles
+        .filter {
+            !it.isHiddenFromPhotos &&
+                (it.category == FileCategory.IMAGE.name || it.category == FileCategory.VIDEO.name)
+        }
+        .take(10)
     val recentFiles = publicFiles.take(8)
     val dark = isDarkGlassTheme()
 
@@ -113,38 +127,70 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = user?.let { "Hi, ${it.firstName}" } ?: "Telegrive Cloud",
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = user?.let { "Account #${it.userId} • ${syncStatus.label}" } ?: "Connect Telegram to sync",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = onSyncNow,
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (dark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.72f))
-                        .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                        .testTag("home_sync_button")
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sync,
-                        contentDescription = "Sync now",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = user?.let { "Hi, ${it.firstName}" } ?: "KilooDrive Cloud",
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = user?.let { "Account #${it.userId} • ${syncStatus.label}" } ?: "Connect Telegram to sync",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = onSyncNow,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (dark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.72f))
+                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .testTag("home_sync_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = "Sync now",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        com.example.ui.components.LiquidPillBadge(
+                            text = "MTProto Cloud",
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    item {
+                        com.example.ui.components.LiquidPillBadge(
+                            text = if (prefs.privateSpaceClientEncryption) "AES-256-GCM Ready" else "Private Vault",
+                            color = StatusEmerald
+                        )
+                    }
+                    item {
+                        val badgeColor = when (licenseEvaluation.status) {
+                            LicenseStatus.ACTIVE -> StatusEmerald
+                            LicenseStatus.EXPIRING_SOON, LicenseStatus.UNLICENSED -> StatusAmber
+                            LicenseStatus.EXPIRED,
+                            LicenseStatus.REVOKED,
+                            LicenseStatus.INVALID_SIGNATURE,
+                            LicenseStatus.DEVICE_MISMATCH,
+                            LicenseStatus.ACCOUNT_MISMATCH,
+                            LicenseStatus.INVALID -> StatusCoral
+                        }
+                        com.example.ui.components.LiquidPillBadge(
+                            text = licenseEvaluation.certificate?.payload?.planName ?: "Kiddo 10 GB",
+                            color = badgeColor
+                        )
+                    }
                 }
             }
         }
@@ -166,6 +212,20 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
+        }
+
+        val activeAnnouncement = prefs.latestPriceAnnouncement
+        if (activeAnnouncement != null &&
+            activeAnnouncement.title.isNotBlank() &&
+            activeAnnouncement.id != prefs.dismissedAnnouncementId
+        ) {
+            item {
+                PriceAnnouncementCard(
+                    announcement = activeAnnouncement,
+                    onDismiss = { onDismissAnnouncement(activeAnnouncement.id) },
+                    onViewPlans = { onNavigate(TelegriveDestination.PREMIUM) }
+                )
             }
         }
 
@@ -293,9 +353,13 @@ fun HomeScreen(
 
         item {
             GlassCard(
+                onClick = { onNavigate(TelegriveDestination.ALBUMS) },
                 shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("home_auto_backup_card")
             ) {
+                val hasSource = (prefs.autoBackupAllDeviceMedia && mediaAccessGranted) || backupAlbumCount > 0
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -303,23 +367,51 @@ fun HomeScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Automatic Photo Backup",
+                            text = "Auto Backup Images & Videos",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(Modifier.height(2.dp))
+                        val modeLabel = if (prefs.backupVideos) "Images & Videos" else "Images only"
+                        val statusText = when {
+                            !hasSource -> "Tap to allow access & back up all existing files"
+                            prefs.autoBackupEnabled -> buildString {
+                                append("Active • $modeLabel")
+                                if (deviceMediaCount > 0) append(" • $deviceMediaCount found")
+                                else if (backupAlbumCount > 0) append(" • $backupAlbumCount folder(s)")
+                                append(" • ")
+                                append(if (prefs.wifiOnlyBackup) "Wi-Fi" else "Any net")
+                                if (prefs.lastBackupRunMs > 0L) {
+                                    append(" • ")
+                                    append(Formatters.formatDateTime(prefs.lastBackupRunMs))
+                                }
+                            }
+                            else -> buildString {
+                                append("Paused • $modeLabel")
+                                if (deviceMediaCount > 0) append(" • $deviceMediaCount found")
+                            }
+                        }
                         Text(
-                            text = if (prefs.autoBackupEnabled) {
-                                "Active • ${if (prefs.wifiOnlyBackup) "Wi-Fi only" else "Any network"}"
-                            } else {
-                                "Paused • Configure in Albums"
-                            },
+                            text = statusText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (prefs.autoBackupEnabled) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (prefs.autoBackupEnabled && hasSource) {
+                                StatusEmerald
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
-                    LiquidSecondaryButton(onClick = onRunBackupNow) {
-                        Text("Back Up")
+                    LiquidSecondaryButton(
+                        onClick = {
+                            if (!hasSource) {
+                                onNavigate(TelegriveDestination.ALBUMS)
+                            } else {
+                                onRunBackupNow()
+                            }
+                        },
+                        modifier = Modifier.testTag("home_backup_action_button")
+                    ) {
+                        Text(if (!hasSource) "Allow" else "Back Up")
                     }
                 }
             }
@@ -328,7 +420,7 @@ fun HomeScreen(
         if (recentPhotos.isNotEmpty()) {
             item {
                 LiquidSectionHeader(
-                    title = "Recent Photos",
+                    title = "Recent Photos & Videos",
                     trailing = {
                         TextButton(onClick = { onNavigate(TelegriveDestination.PHOTOS) }) {
                             Text("See all")
@@ -341,23 +433,19 @@ fun HomeScreen(
                         GlassCard(
                             onClick = { onOpenFile(photo) },
                             shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier.width(136.dp)
+                            contentPadding = PaddingValues(8.dp),
+                            modifier = Modifier.width(152.dp)
                         ) {
-                            Box(
+                            CloudFilePreviewThumbnail(
+                                file = photo,
                                 modifier = Modifier
-                                    .size(38.dp)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PhotoLibrary,
-                                    contentDescription = photo.name,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
+                                    .fillMaxWidth()
+                                    .height(104.dp),
+                                shape = RoundedCornerShape(13.dp),
+                                compact = false,
+                                onRequestPreview = onRequestPreview
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = photo.name,
                                 style = MaterialTheme.typography.titleSmall,
@@ -401,10 +489,23 @@ fun HomeScreen(
                             selectionMode = false,
                             onClick = { onOpenFile(file) },
                             onToggleSelect = { onNavigate(TelegriveDestination.FILES) },
-                            onToggleFavorite = { onToggleFavorite(file.id) }
+                            onToggleFavorite = { onToggleFavorite(file.id) },
+                            onRequestPreview = onRequestPreview,
+                            trailingAction = {
+                                IconButton(
+                                    onClick = { onOpenFileActions(file) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "File options",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         )
                         if (index < recentFiles.lastIndex) {
-                            LiquidDivider(insetStart = 74.dp)
+                            LiquidDivider(insetStart = 78.dp)
                         }
                     }
                 }

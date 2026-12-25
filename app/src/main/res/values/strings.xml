@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Telegrive</string>
+    <string name="app_name">KilooDrive</string>
     <string name="owner_control_center_title">Owner Control Center</string>
     <string name="owner_google_signin">Sign in with Google</string>
     <string name="owner_sign_out">Sign out</string>

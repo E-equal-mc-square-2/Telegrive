@@ -1,6 +1,8 @@
 package com.example.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -32,17 +34,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.PhotoAlbum
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,13 +92,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.CloudFileEntity
 import com.example.domain.model.LicenseStatus
 import com.example.domain.model.StorageChannelState
 import com.example.domain.model.TelegramAuthStep
+import com.example.ui.components.FileActionsBottomSheet
+import com.example.ui.components.FileDetailsDialog
+import com.example.ui.components.FolderPickerDialog
 import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.RenameCloudFileDialog
 import com.example.ui.components.SyncStatusBadge
 import com.example.ui.components.UpdateDialog
 import com.example.ui.components.isDarkGlassTheme
+import java.io.File
 import com.example.ui.screens.AlbumsAndBackupScreen
 import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AuthScreen
@@ -102,6 +114,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MediaViewerScreen
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.ui.platform.LocalContext
+import com.example.ui.screens.OfflineKeyStudioScreen
 import com.example.ui.screens.OwnerControlScreen
 import com.example.ui.screens.PhotosScreen
 import com.example.ui.screens.PremiumScreen
@@ -140,6 +153,9 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
     val pendingOps by viewModel.pendingOperations.collectAsStateWithLifecycle()
     val backupAlbums by viewModel.backupAlbums.collectAsStateWithLifecycle()
     val backupHistory by viewModel.backupHistory.collectAsStateWithLifecycle()
+    val mediaAccessLevel by viewModel.mediaAccessLevel.collectAsStateWithLifecycle()
+    val deviceMediaBuckets by viewModel.deviceMediaBuckets.collectAsStateWithLifecycle()
+    val deviceMediaCount = remember(deviceMediaBuckets) { deviceMediaBuckets.sumOf { it.totalCount } }
     val pricingTiers by viewModel.pricingTiers.collectAsStateWithLifecycle()
     val licenseHistory by viewModel.licenseHistory.collectAsStateWithLifecycle()
     val licenseEvaluation by viewModel.licenseEvaluation.collectAsStateWithLifecycle()
@@ -148,18 +164,61 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
     val activeViewerFile by viewModel.activeViewerFile.collectAsStateWithLifecycle()
     val viewerLocalFile by viewModel.viewerLocalFile.collectAsStateWithLifecycle()
     val viewerLoading by viewModel.viewerLoading.collectAsStateWithLifecycle()
+    val viewerError by viewModel.viewerError.collectAsStateWithLifecycle()
     val uiMessage by viewModel.uiMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val firebaseUser by viewModel.firebaseUser.collectAsStateWithLifecycle()
+    val offlineIssuedKeys by viewModel.offlineIssuedKeys.collectAsStateWithLifecycle()
+    val ownerOfflinePublicKeySpki by viewModel.ownerOfflinePublicKeySpki.collectAsStateWithLifecycle()
+    val latestIssuedOfflineKey by viewModel.latestIssuedOfflineKey.collectAsStateWithLifecycle()
+    val isOwner by viewModel.isOwner.collectAsStateWithLifecycle()
+    val availableTelegramChannels by viewModel.availableTelegramChannels.collectAsStateWithLifecycle()
+    val channelAppUpdates by viewModel.channelAppUpdates.collectAsStateWithLifecycle()
+    val selectedUpdateChannelId by viewModel.selectedUpdateChannelId.collectAsStateWithLifecycle()
+    val ownerParsedApk by viewModel.ownerParsedApk.collectAsStateWithLifecycle()
+    val channelApkUploadProgress by viewModel.channelApkUploadProgress.collectAsStateWithLifecycle()
+    val pricingAiState by viewModel.pricingAiState.collectAsStateWithLifecycle()
+    val whatsNewNotes by viewModel.whatsNewNotes.collectAsStateWithLifecycle()
+    val charlotteEnabled by viewModel.charlotteEnabled.collectAsStateWithLifecycle()
+    val charlottePendingApprovals by viewModel.charlottePendingApprovals.collectAsStateWithLifecycle()
+    val charlotteOfflineQueue by viewModel.charlotteOfflineQueue.collectAsStateWithLifecycle()
+    val charlotteActionLog by viewModel.charlotteActionLog.collectAsStateWithLifecycle()
+    val isTelegramConnected by viewModel.isTelegramConnected.collectAsStateWithLifecycle()
+    val shareLinks by viewModel.shareLinks.collectAsStateWithLifecycle()
+    val deVantaModels by viewModel.deVantaModels.collectAsStateWithLifecycle()
+    val deVantaMessages by viewModel.deVantaMessages.collectAsStateWithLifecycle()
+    val deVantaBusy by viewModel.deVantaBusy.collectAsStateWithLifecycle()
+    val deVantaError by viewModel.deVantaError.collectAsStateWithLifecycle()
+    val deVantaHasKey by viewModel.deVantaHasKey.collectAsStateWithLifecycle()
+    val deVantaActionLog by viewModel.deVantaActionLog.collectAsStateWithLifecycle()
+    val pendingAiDestructive by viewModel.pendingAiDestructive.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showUpdateDialogExplicitly by remember { mutableStateOf(false) }
     var bypassAuthForPreviewCatalog by remember { mutableStateOf(false) }
+    var actionSheetFile by remember { mutableStateOf<CloudFileEntity?>(null) }
+    var detailsDialogFile by remember { mutableStateOf<CloudFileEntity?>(null) }
+    var renameDialogFile by remember { mutableStateOf<CloudFileEntity?>(null) }
+    var moveDialogFile by remember { mutableStateOf<CloudFileEntity?>(null) }
+    var copyDialogFile by remember { mutableStateOf<CloudFileEntity?>(null) }
+    var shareDialogFile by remember { mutableStateOf<CloudFileEntity?>(null) }
+    var pendingSafExport by remember { mutableStateOf<Pair<CloudFileEntity, File>?>(null) }
+
+    val safExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("*/*")
+    ) { targetUri ->
+        val pending = pendingSafExport
+        pendingSafExport = null
+        if (targetUri != null && pending != null) {
+            viewModel.exportLocalFileToUri(pending.second, targetUri, pending.first.exportFileName())
+        }
+    }
 
     val showUpdateDialog = showUpdateDialogExplicitly ||
         updateState is com.example.data.update.UpdateState.UpdateAvailable ||
         updateState is com.example.data.update.UpdateState.Downloading ||
         updateState is com.example.data.update.UpdateState.Verifying ||
+        updateState is com.example.data.update.UpdateState.NeedsInstallPermission ||
         updateState is com.example.data.update.UpdateState.ReadyToInstall ||
         updateState is com.example.data.update.UpdateState.Failed
 
@@ -170,44 +229,121 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
             viewModel.clearMessage()
         }
     }
-    LaunchedEffect(Unit) {
-        viewModel.trySilentFirebaseGoogleSignIn(context)
+
+    LaunchedEffect(currentDest) {
+        if (currentDest == TelegriveDestination.HOME ||
+            currentDest == TelegriveDestination.PHOTOS ||
+            currentDest == TelegriveDestination.ALBUMS
+        ) {
+            viewModel.refreshDeviceMediaBuckets()
+        }
     }
 
     TelegriveTheme(darkTheme = prefs.darkTheme) {
-        LiquidGlassBackdrop {
-            if (showUpdateDialog) {
-                UpdateDialog(
-                    updateState = updateState,
-                    currentVersionName = viewModel.currentVersionName,
-                    onStartDownload = { viewModel.startUpdateDownload() },
-                    onCancelDownload = { viewModel.cancelUpdateDownload() },
-                    onInstallUpdate = { viewModel.installUpdate() },
-                    onDismiss = {
-                        showUpdateDialogExplicitly = false
-                        viewModel.dismissUpdate()
-                    }
-                )
-            }
-            if (isAppLocked) {
-                AppLockScreen(
-                    biometricEnabled = prefs.biometricEnabled,
-                    onBiometricSuccess = { viewModel.unlockWithBiometric() },
-                    onVerifyPin = { pin -> viewModel.unlockWithPin(pin) }
-                )
-                return@LiquidGlassBackdrop
-            }
+        androidx.compose.runtime.CompositionLocalProvider(
+            com.example.ui.components.LocalPerformanceMode provides prefs.performanceMode,
+            com.example.ui.components.LocalAppThemeStyle provides prefs.appThemeStyle
+        ) {
+            LiquidGlassBackdrop {
+                if (whatsNewNotes != null) {
+                    com.example.ui.components.WhatsNewDialog(
+                        versionName = viewModel.currentVersionName,
+                        changelog = whatsNewNotes.orEmpty(),
+                        onDismiss = { viewModel.dismissWhatsNew() }
+                    )
+                }
+                if (showUpdateDialog) {
+                    UpdateDialog(
+                        updateState = updateState,
+                        currentVersionName = viewModel.currentVersionName,
+                        onStartDownload = { viewModel.startUpdateDownload() },
+                        onPauseDownload = { viewModel.pauseUpdateDownload() },
+                        onResumeDownload = { viewModel.resumeUpdateDownload() },
+                        onCancelDownload = { viewModel.cancelUpdateDownload() },
+                        onOpenInstallPermission = { viewModel.openInstallUnknownAppsSettings() },
+                        onRecheckInstallPermission = { viewModel.recheckInstallPermission() },
+                        onInstallUpdate = { viewModel.installUpdate() },
+                        onDismiss = {
+                            showUpdateDialogExplicitly = false
+                            viewModel.dismissUpdate()
+                        }
+                    )
+                }
+                if (isAppLocked) {
+                    AppLockScreen(
+                        biometricEnabled = prefs.biometricEnabled,
+                        onBiometricSuccess = { viewModel.unlockWithBiometric() },
+                        onVerifyPin = { pin -> viewModel.unlockWithPin(pin) }
+                    )
+                    return@LiquidGlassBackdrop
+                }
 
             val viewerFile = activeViewerFile
             if (viewerFile != null) {
-                MediaViewerScreen(
-                    file = viewerFile,
-                    localFile = viewerLocalFile,
-                    isLoading = viewerLoading,
-                    onClose = { viewModel.closeViewer() },
-                    onShare = { file, mime -> viewModel.shareOrOpenExternal(file, mime, openExternal = false) },
-                    onOpenExternal = { file, mime -> viewModel.shareOrOpenExternal(file, mime, openExternal = true) }
-                )
+                val isMediaFeedType = (
+                    viewerFile.category == com.example.domain.model.FileCategory.IMAGE.name ||
+                        viewerFile.category == com.example.domain.model.FileCategory.VIDEO.name
+                    ) && !viewerFile.isEncryptedClientSide
+                if (isMediaFeedType) {
+                    val feedSource = if (viewerFile.isPrivateSpace) privateSpaceFiles else publicFiles
+                    com.example.ui.screens.TikTokMediaFeedScreen(
+                        initialFile = viewerFile,
+                        allMediaItems = feedSource,
+                        onResolveLocalFile = { item -> viewModel.resolveLocalFileForFeed(item) },
+                        onClose = { viewModel.closeViewer() },
+                        onToggleFavorite = { item -> viewModel.toggleFavorite(item.id) },
+                        onShareLink = { item ->
+                            if (item.isPrivateSpace || item.isEncryptedClientSide) {
+                                viewModel.notifyMessage("Private vault files cannot be shared by URL.")
+                            } else {
+                                shareDialogFile = item
+                            }
+                        },
+                        onDownload = { item ->
+                            viewModel.downloadToPhone(item) { file, localFile ->
+                                pendingSafExport = file to localFile
+                                safExportLauncher.launch(file.exportFileName())
+                            }
+                        },
+                        onShowDetails = { item -> detailsDialogFile = item },
+                        onMoveToTrash = { item ->
+                            viewModel.moveToTrash(listOf(item.id))
+                            viewModel.closeViewer()
+                        }
+                    )
+                    detailsDialogFile?.let { target ->
+                        FileDetailsDialog(
+                            file = target,
+                            folders = folders,
+                            onCopyHash = { hash ->
+                                viewModel.vault.copySensitiveToClipboard("SHA-256 Checksum", hash)
+                                viewModel.notifyMessage("SHA-256 checksum copied.")
+                            },
+                            onDismiss = { detailsDialogFile = null }
+                        )
+                    }
+                    shareDialogFile?.let { target ->
+                        com.example.ui.screens.CreateShareLinkDialog(
+                            file = target,
+                            onDismiss = { shareDialogFile = null },
+                            onCreate = { expiry, password, maxDl, viewOnly ->
+                                viewModel.createShareLink(target, expiry, password, maxDl, viewOnly)
+                                shareDialogFile = null
+                            }
+                        )
+                    }
+                } else {
+                    MediaViewerScreen(
+                        file = viewerFile,
+                        localFile = viewerLocalFile,
+                        isLoading = viewerLoading,
+                        errorMessage = viewerError,
+                        onRetry = { viewModel.retryViewer() },
+                        onClose = { viewModel.closeViewer() },
+                        onShare = { file, mime -> viewModel.shareOrOpenExternal(file, mime, openExternal = false) },
+                        onOpenExternal = { file, mime -> viewModel.shareOrOpenExternal(file, mime, openExternal = true) }
+                    )
+                }
                 return@LiquidGlassBackdrop
             }
 
@@ -236,18 +372,30 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                             bypassAuthForPreviewCatalog = true
                             viewModel.navigate(TelegriveDestination.PREMIUM)
                         },
+                        onBack = viewModel::logoutTelegram,
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
                 return@LiquidGlassBackdrop
             }
 
-            if (currentDest != TelegriveDestination.HOME) {
+            if (!isReadyAndConnected && bypassAuthForPreviewCatalog && currentDest == TelegriveDestination.HOME) {
+                bypassAuthForPreviewCatalog = false
+            }
+
+            if (!isReadyAndConnected && bypassAuthForPreviewCatalog) {
                 BackHandler {
-                    if (currentDest == TelegriveDestination.OWNER_PANEL) {
-                        viewModel.navigate(TelegriveDestination.SETTINGS)
-                    } else {
-                        viewModel.navigate(TelegriveDestination.HOME)
+                    bypassAuthForPreviewCatalog = false
+                }
+            } else if (currentDest != TelegriveDestination.HOME) {
+                BackHandler {
+                    when (currentDest) {
+                        TelegriveDestination.OWNER_PANEL,
+                        TelegriveDestination.OFFLINE_KEY_STUDIO,
+                        TelegriveDestination.CHARLOTTE_DIRECT -> viewModel.navigate(TelegriveDestination.SETTINGS)
+                        TelegriveDestination.SHARED_LINKS,
+                        TelegriveDestination.AI_ASSISTANT -> viewModel.navigate(TelegriveDestination.SETTINGS)
+                        else -> viewModel.navigate(TelegriveDestination.HOME)
                     }
                 }
             }
@@ -303,7 +451,7 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                 Spacer(Modifier.width(12.dp))
                                 Column {
                                     Text(
-                                        text = "Telegrive",
+                                        text = "KilooDrive",
                                         style = MaterialTheme.typography.titleLarge,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -321,7 +469,16 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                 modifier = Modifier.padding(horizontal = 8.dp)
                             )
                             Spacer(Modifier.height(10.dp))
-                            TelegriveDestination.entries.forEach { dest ->
+                            val visibleDestinations = remember(isOwner) {
+                                TelegriveDestination.entries.filter { dest ->
+                                    isOwner || (
+                                        dest != TelegriveDestination.OWNER_PANEL &&
+                                            dest != TelegriveDestination.OFFLINE_KEY_STUDIO &&
+                                            dest != TelegriveDestination.CHARLOTTE_DIRECT
+                                        )
+                                }
+                            }
+                            visibleDestinations.forEach { dest ->
                                 NavigationDrawerItem(
                                     label = {
                                         Text(
@@ -388,8 +545,11 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                     },
                                     actions = {
                                         if (!isReadyAndConnected && bypassAuthForPreviewCatalog) {
-                                            TextButton(onClick = { bypassAuthForPreviewCatalog = false }) {
-                                                Text("Sign In")
+                                            TextButton(
+                                                onClick = { bypassAuthForPreviewCatalog = false },
+                                                modifier = Modifier.testTag("preview_back_to_login_button")
+                                            ) {
+                                                Text("← Login")
                                             }
                                         }
                                         SyncStatusBadge(status = syncStatus)
@@ -445,16 +605,28 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                             }
 
                             Box(modifier = Modifier.weight(1f)) {
-                                // If license is EXPIRED or REVOKED, lock cloud management routes to Premium Screen
+                                val isAdminRoute = currentDest == TelegriveDestination.OWNER_PANEL ||
+                                    currentDest == TelegriveDestination.OFFLINE_KEY_STUDIO ||
+                                    currentDest == TelegriveDestination.CHARLOTTE_DIRECT
+                                val guardedDest = if (isAdminRoute && !isOwner) TelegriveDestination.HOME else currentDest
+
+                                // If license is expired, revoked, invalid, or mismatched, lock cloud management routes to Premium Screen
+                                val isLockedLicenseStatus = licenseEvaluation.status == LicenseStatus.EXPIRED ||
+                                    licenseEvaluation.status == LicenseStatus.REVOKED ||
+                                    licenseEvaluation.status == LicenseStatus.INVALID_SIGNATURE ||
+                                    licenseEvaluation.status == LicenseStatus.DEVICE_MISMATCH ||
+                                    licenseEvaluation.status == LicenseStatus.ACCOUNT_MISMATCH ||
+                                    licenseEvaluation.status == LicenseStatus.INVALID
                                 val effectiveDest = if (
-                                    (licenseEvaluation.status == LicenseStatus.EXPIRED ||
-                                        licenseEvaluation.status == LicenseStatus.REVOKED) &&
-                                    currentDest != TelegriveDestination.SETTINGS &&
-                                    currentDest != TelegriveDestination.OWNER_PANEL
+                                    isLockedLicenseStatus &&
+                                    guardedDest != TelegriveDestination.SETTINGS &&
+                                    guardedDest != TelegriveDestination.OWNER_PANEL &&
+                                    guardedDest != TelegriveDestination.OFFLINE_KEY_STUDIO &&
+                                    guardedDest != TelegriveDestination.CHARLOTTE_DIRECT
                                 ) {
                                     TelegriveDestination.PREMIUM
                                 } else {
-                                    currentDest
+                                    guardedDest
                                 }
 
                                 AnimatedContent(
@@ -481,7 +653,13 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                             onPauseOp = viewModel::pauseOperation,
                                             onResumeOp = viewModel::resumeOperation,
                                             onRetryFailed = viewModel::retryFailedOperations,
-                                            onRunBackupNow = viewModel::runPhotoBackupNow
+                                            onRunBackupNow = viewModel::runPhotoBackupNow,
+                                            onDismissAnnouncement = viewModel::dismissHomeAnnouncement,
+                                            onRequestPreview = viewModel::requestPreviewThumbnail,
+                                            onOpenFileActions = { actionSheetFile = it },
+                                            backupAlbumCount = backupAlbums.count { it.isEnabled },
+                                            mediaAccessGranted = mediaAccessLevel != com.example.data.sync.MediaAccessLevel.DENIED,
+                                            deviceMediaCount = deviceMediaCount
                                         )
 
                                         TelegriveDestination.FILES -> FilesScreen(
@@ -508,13 +686,26 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                             onRenameFile = viewModel::renameFile,
                                             onMoveSelected = viewModel::moveSelectedFiles,
                                             onCopySelected = viewModel::copySelectedFiles,
-                                            onTrashFiles = viewModel::moveToTrash
+                                            onTrashFiles = viewModel::moveToTrash,
+                                            onRequestPreview = viewModel::requestPreviewThumbnail,
+                                            onOpenFileActions = { actionSheetFile = it }
                                         )
 
                                         TelegriveDestination.PHOTOS -> PhotosScreen(
                                             files = publicFiles,
                                             onUploadPhotos = { uris -> viewModel.uploadUris(uris, isPrivateSpace = false) },
-                                            onOpenFile = viewModel::openFileViewer
+                                            onOpenFile = viewModel::openFileViewer,
+                                            onRequestPreview = viewModel::requestPreviewThumbnail,
+                                            onOpenFileActions = { actionSheetFile = it },
+                                            autoBackupEnabled = prefs.autoBackupEnabled,
+                                            backupVideos = prefs.backupVideos,
+                                            monitoredAlbumCount = backupAlbums.count { it.isEnabled },
+                                            lastBackupRunMs = prefs.lastBackupRunMs,
+                                            mediaAccessLevel = mediaAccessLevel,
+                                            deviceMediaCount = deviceMediaCount,
+                                            onOpenBackupSettings = { viewModel.navigate(TelegriveDestination.ALBUMS) },
+                                            onRunBackupNow = viewModel::runPhotoBackupNow,
+                                            onMediaPermissionResult = viewModel::onMediaPermissionResult
                                         )
 
                                         TelegriveDestination.ALBUMS -> AlbumsAndBackupScreen(
@@ -530,19 +721,28 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                             onToggleAlbum = viewModel::toggleBackupAlbum,
                                             onRemoveAlbum = viewModel::removeBackupAlbum,
                                             onRunBackupNow = viewModel::runPhotoBackupNow,
-                                            onOpenFile = viewModel::openFileViewer
+                                            onOpenFile = viewModel::openFileViewer,
+                                            onRequestPreview = viewModel::requestPreviewThumbnail,
+                                            mediaAccessLevel = mediaAccessLevel,
+                                            deviceMediaBuckets = deviceMediaBuckets,
+                                            onMediaPermissionResult = viewModel::onMediaPermissionResult,
+                                            onToggleAutoBackupAllDeviceMedia = viewModel::setAutoBackupAllDeviceMedia
                                         )
 
                                         TelegriveDestination.FAVORITES -> FavoritesScreen(
                                             files = favoriteFiles,
                                             onOpenFile = viewModel::openFileViewer,
-                                            onToggleFavorite = viewModel::toggleFavorite
+                                            onToggleFavorite = viewModel::toggleFavorite,
+                                            onRequestPreview = viewModel::requestPreviewThumbnail,
+                                            onOpenFileActions = { actionSheetFile = it }
                                         )
 
                                         TelegriveDestination.RECENT -> RecentScreen(
                                             files = publicFiles,
                                             onOpenFile = viewModel::openFileViewer,
-                                            onToggleFavorite = viewModel::toggleFavorite
+                                            onToggleFavorite = viewModel::toggleFavorite,
+                                            onRequestPreview = viewModel::requestPreviewThumbnail,
+                                            onOpenFileActions = { actionSheetFile = it }
                                         )
 
                                         TelegriveDestination.PRIVATE_SPACE -> PrivateSpaceScreen(
@@ -553,12 +753,13 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                             },
                                             onToggleClientEncryption = viewModel::setPrivateSpaceClientEncryption,
                                             onCopyRecoveryKey = { keyHex ->
-                                                viewModel.vault.copySensitiveToClipboard("Telegrive Recovery Key", keyHex)
+                                                viewModel.vault.copySensitiveToClipboard("KilooDrive Recovery Key", keyHex)
                                             },
                                             onImportRecoveryKey = { hex -> viewModel.privateCrypto.importRecoveryKeyHex(hex) },
                                             onUploadPrivateUris = { uris -> viewModel.uploadUris(uris, isPrivateSpace = true) },
                                             onOpenFile = viewModel::openFileViewer,
-                                            onTrashFile = { id -> viewModel.moveToTrash(listOf(id)) }
+                                            onTrashFile = { id -> viewModel.moveToTrash(listOf(id)) },
+                                            onOpenFileActions = { actionSheetFile = it }
                                         )
 
                                         TelegriveDestination.TRASH -> TrashScreen(
@@ -576,9 +777,7 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                             onActivateLicense = viewModel::activateLicense,
                                             onRestoreLicense = viewModel::restoreLicenseFromHistory,
                                             onImportRevocationList = viewModel::importRevocationList,
-                                            firebaseUserEmail = firebaseUser?.email,
-                                            onGoogleSignIn = { viewModel.signInFirebaseWithGoogle(context) },
-                                            onSyncLicenseStatus = { viewModel.syncRemoteLicenseStatus() }
+                                            latestAnnouncement = prefs.latestPriceAnnouncement
                                         )
 
                                         TelegriveDestination.SETTINGS -> SettingsScreen(
@@ -608,22 +807,140 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                                             onLogoutTelegram = viewModel::logoutTelegram,
                                             onSavePricingTier = viewModel::savePricingTier,
                                             onResetPricingDefaults = viewModel::resetPricingCatalog,
-                                            onNavigate = viewModel::navigate
+                                            onNavigate = viewModel::navigate,
+                                            isOwner = isOwner,
+                                            isLowRamDevice = viewModel.isLowRamDevice,
+                                            onTogglePerformanceMode = viewModel::setPerformanceMode,
+                                            onSelectAppThemeStyle = viewModel::setAppThemeStyle,
+                                            onSelectUpdateChannel = viewModel::setUpdateChannel,
+                                            onToggleWifiOnlyUpdates = viewModel::setWifiOnlyUpdates,
+                                            onSaveUpdateManifestUrl = viewModel::setCustomUpdateManifestUrl
                                         )
 
                                         TelegriveDestination.OWNER_PANEL -> OwnerControlScreen(
-                                            firebaseUser = firebaseUser,
                                             ownerRepository = viewModel.ownerRepo,
                                             pricingTiers = pricingTiers,
                                             backendBaseUrl = prefs.backendBaseUrl,
                                             onSaveBackendBaseUrl = viewModel::saveBackendBaseUrl,
-                                            onGoogleSignIn = { viewModel.signInFirebaseWithGoogle(context) },
-                                            onSignOut = { viewModel.signOutFirebase(context) },
-                                            onSendPasswordReset = viewModel::sendPasswordResetEmail,
                                             onCopySensitive = { label, text ->
                                                 viewModel.vault.copySensitiveToClipboard(label, text)
                                             },
-                                            onNotify = viewModel::notifyMessage
+                                            onNotify = viewModel::notifyMessage,
+                                            onOpenOfflineKeyStudio = {
+                                                viewModel.navigate(TelegriveDestination.OFFLINE_KEY_STUDIO)
+                                            },
+                                            isTelegramOwner = isOwner,
+                                            selectedUpdateChannelId = selectedUpdateChannelId,
+                                            availableChannels = availableTelegramChannels,
+                                            channelUpdates = channelAppUpdates,
+                                            parsedChannelApk = ownerParsedApk,
+                                            channelUploadProgress = channelApkUploadProgress,
+                                            isChannelBusy = isBusy,
+                                            onRefreshUpdateChannels = viewModel::refreshUpdateChannels,
+                                            onSelectUpdateChannel = viewModel::selectUpdateChannel,
+                                            onCreateUpdateChannel = viewModel::createUpdateChannel,
+                                            onInspectChannelApkUri = viewModel::inspectApkUriForChannel,
+                                            onClearChannelApk = viewModel::clearInspectedApk,
+                                            onPublishChannelApk = viewModel::publishApkToTelegramChannel,
+                                            pricingAiState = pricingAiState,
+                                            onCalculatePricingWithAi = viewModel::calculatePricingWithAi,
+                                            onClearPricingAiProposal = viewModel::clearPricingAiProposal,
+                                            onPublishPricingAndAnnouncement = viewModel::publishPricingAndAnnouncement,
+                                            hasPrivateSigningKey = viewModel.hasOwnerOfflinePrivateKey(),
+                                            isKeystoreProtected = viewModel.isOwnerKeystoreProtected(),
+                                            ownerPublicKeySpki = viewModel.exportableOwnerPublicKeySpki(),
+                                            issuedOfflineLicensesCount = offlineIssuedKeys.size
+                                        )
+
+                                        TelegriveDestination.OFFLINE_KEY_STUDIO -> OfflineKeyStudioScreen(
+                                            pricingTiers = pricingTiers,
+                                            hasPrivateSigningKey = viewModel.hasOwnerOfflinePrivateKey(),
+                                            publicKeySpkiBase64 = ownerOfflinePublicKeySpki,
+                                            currentInstallationId = viewModel.vault.getOrCreateInstallationId(),
+                                            issuedKeys = offlineIssuedKeys,
+                                            latestIssuedKey = latestIssuedOfflineKey,
+                                            onGenerateKeypair = viewModel::generateOwnerOfflineKeypair,
+                                            onImportPrivateKey = viewModel::importOwnerOfflinePrivateKey,
+                                            onIssueOfflineKey = viewModel::issueOfflinePhoneBoundKey,
+                                            onClearLatestIssuedKey = viewModel::clearLatestIssuedOfflineKey,
+                                            onToggleRevocation = viewModel::toggleOfflineIssuedRevocation,
+                                            onCopySensitive = { label, text ->
+                                                viewModel.vault.copySensitiveToClipboard(label, text)
+                                            },
+                                            onNotify = viewModel::notifyMessage,
+                                            onOpenFirebaseOwnerPanel = {
+                                                viewModel.navigate(TelegriveDestination.OWNER_PANEL)
+                                            },
+                                            isOwner = isOwner,
+                                            onInspectKeyWithUid = viewModel::inspectOfflineKey,
+                                            onActivateLicense = viewModel::activateLicense,
+                                            isKeystoreProtected = viewModel.isOwnerKeystoreProtected(),
+                                            onExportEncryptedBackup = viewModel::exportEncryptedOwnerKeyBackup,
+                                            onImportEncryptedBackup = viewModel::importEncryptedOwnerKeyBackup
+                                        )
+
+                                        TelegriveDestination.CHARLOTTE_DIRECT -> com.example.ui.screens.CharlotteDirectScreen(
+                                            isOwner = isOwner,
+                                            enabled = charlotteEnabled,
+                                            deviceOnline = isTelegramConnected,
+                                            initialDeviceId = viewModel.vault.loadCharlotteDeviceId(),
+                                            initialDeviceLabel = viewModel.vault.loadCharlotteDeviceLabel(),
+                                            initialPairToken = viewModel.vault.loadCharlottePairToken(),
+                                            pendingApprovals = charlottePendingApprovals,
+                                            offlineQueueCount = charlotteOfflineQueue.size,
+                                            actionLog = charlotteActionLog,
+                                            onBack = { viewModel.navigate(TelegriveDestination.SETTINGS) },
+                                            onGeneratePairToken = viewModel::generateCharlottePairToken,
+                                            onSavePairing = viewModel::saveCharlottePairing,
+                                            onKillSwitch = viewModel::triggerCharlotteKillSwitch,
+                                            onFlushOfflineQueue = viewModel::flushCharlotteOfflineQueue,
+                                            onApprove = viewModel::approveCharlotteRequest,
+                                            onReject = viewModel::rejectCharlotteRequest
+                                        )
+
+                                        TelegriveDestination.SHARED_LINKS -> com.example.ui.screens.ShareLinksScreen(
+                                            links = shareLinks,
+                                            botUsername = prefs.shareBotUsername,
+                                            webShareBaseUrl = prefs.shareWebBaseUrl,
+                                            formatUrl = viewModel::formatShareUrl,
+                                            onBack = { viewModel.navigate(TelegriveDestination.SETTINGS) },
+                                            onSaveShareHosts = viewModel::saveShareEndpoints,
+                                            onCopyUrl = { url ->
+                                                viewModel.vault.copySensitiveToClipboard("Share URL", url)
+                                                viewModel.notifyMessage("Share URL copied.")
+                                            },
+                                            onRevokeLink = viewModel::revokeShareLink,
+                                            onDeleteLink = viewModel::deleteShareLink
+                                        )
+
+                                        TelegriveDestination.AI_ASSISTANT -> com.example.ui.screens.DeVantaAiScreen(
+                                            enabled = prefs.deVantaEnabled,
+                                            hasSavedApiKey = deVantaHasKey,
+                                            baseUrl = prefs.deVantaApiBaseUrl,
+                                            selectedModelId = prefs.deVantaSelectedModel,
+                                            permissionScope = com.example.data.devanta.AiPermissionScope.fromWire(prefs.deVantaPermissionScope),
+                                            models = deVantaModels,
+                                            messages = deVantaMessages,
+                                            isBusy = deVantaBusy,
+                                            errorMessage = deVantaError,
+                                            actionLog = deVantaActionLog,
+                                            pendingDestructiveAction = pendingAiDestructive,
+                                            onSelectModel = viewModel::selectDeVantaModel,
+                                            onRefreshModels = viewModel::refreshDeVantaModels,
+                                            onSendPrompt = viewModel::sendDeVantaPrompt,
+                                            onStopStream = viewModel::stopDeVantaStream,
+                                            onCopyMessage = { text ->
+                                                viewModel.vault.copySensitiveToClipboard("De Vanta AI Reply", text)
+                                                viewModel.notifyMessage("Reply copied.")
+                                            },
+                                            onClearChat = viewModel::clearDeVantaChat,
+                                            onSaveSettings = viewModel::saveDeVantaSettings,
+                                            onSelectScope = viewModel::selectDeVantaScope,
+                                            onDeleteApiKey = viewModel::deleteDeVantaKey,
+                                            onKillSwitch = viewModel::disconnectDeVantaKillSwitch,
+                                            onClearActionLog = viewModel::clearDeVantaLog,
+                                            onConfirmPendingAction = viewModel::confirmPendingAiAction,
+                                            onDismissPendingAction = viewModel::dismissPendingAiAction
                                         )
                                     }
                                 }
@@ -631,6 +948,92 @@ fun TelegriveApp(viewModel: TelegriveViewModel) {
                         }
                     }
                 }
+            }
+
+            actionSheetFile?.let { target ->
+                FileActionsBottomSheet(
+                    file = target,
+                    onDismiss = { actionSheetFile = null },
+                    onOpen = { viewModel.openFileViewer(target) },
+                    onDownloadToPhone = {
+                        viewModel.downloadToPhone(target) { file, localFile ->
+                            pendingSafExport = file to localFile
+                            safExportLauncher.launch(file.exportFileName())
+                        }
+                    },
+                    onSendInTelegram = { viewModel.sendFileInTelegram(target) },
+                    onToggleOffline = { viewModel.toggleOfflineAvailability(target) },
+                    onShare = { viewModel.shareCloudFile(target) },
+                    onToggleStarred = { viewModel.toggleFavorite(target.id) },
+                    onToggleHiddenFromPhotos = { viewModel.toggleHiddenFromPhotos(target.id) },
+                    onTogglePrivate = { viewModel.moveToPrivateOrPublic(target) },
+                    onRename = { renameDialogFile = target },
+                    onMove = { moveDialogFile = target },
+                    onCopy = { copyDialogFile = target },
+                    onShowInFolder = { viewModel.showInFolder(target) },
+                    onShowDetails = { detailsDialogFile = target },
+                    onMoveToTrash = { viewModel.moveToTrash(listOf(target.id)) },
+                    onCreateShareLink = { shareDialogFile = target }
+                )
+            }
+
+            detailsDialogFile?.let { target ->
+                FileDetailsDialog(
+                    file = target,
+                    folders = folders,
+                    onCopyHash = { hash ->
+                        viewModel.vault.copySensitiveToClipboard("SHA-256 Checksum", hash)
+                        viewModel.notifyMessage("SHA-256 checksum copied.")
+                    },
+                    onDismiss = { detailsDialogFile = null }
+                )
+            }
+
+            renameDialogFile?.let { target ->
+                RenameCloudFileDialog(
+                    file = target,
+                    onDismiss = { renameDialogFile = null },
+                    onSave = { newName ->
+                        viewModel.renameFile(target.id, newName)
+                        renameDialogFile = null
+                    }
+                )
+            }
+
+            moveDialogFile?.let { target ->
+                FolderPickerDialog(
+                    title = "Move to Folder",
+                    folders = folders,
+                    includePrivateSpace = true,
+                    onSelectFolder = { folderId ->
+                        viewModel.moveSingleFile(target.id, folderId)
+                    },
+                    onDismiss = { moveDialogFile = null }
+                )
+            }
+
+            copyDialogFile?.let { target ->
+                FolderPickerDialog(
+                    title = "Copy to Folder",
+                    folders = folders,
+                    includePrivateSpace = false,
+                    onSelectFolder = { folderId ->
+                        viewModel.copySingleFile(target.id, folderId)
+                    },
+                    onDismiss = { copyDialogFile = null }
+                )
+            }
+
+            shareDialogFile?.let { target ->
+                com.example.ui.screens.CreateShareLinkDialog(
+                    file = target,
+                    onDismiss = { shareDialogFile = null },
+                    onCreate = { expiry, password, maxDl, viewOnly ->
+                        viewModel.createShareLink(target, expiry, password, maxDl, viewOnly)
+                        shareDialogFile = null
+                    }
+                )
+            }
             }
         }
     }
@@ -789,4 +1192,8 @@ private fun destinationIcon(dest: TelegriveDestination): ImageVector = when (des
     TelegriveDestination.PREMIUM -> Icons.Rounded.WorkspacePremium
     TelegriveDestination.SETTINGS -> Icons.Rounded.Settings
     TelegriveDestination.OWNER_PANEL -> Icons.Rounded.AdminPanelSettings
+    TelegriveDestination.OFFLINE_KEY_STUDIO -> Icons.Rounded.VpnKey
+    TelegriveDestination.CHARLOTTE_DIRECT -> Icons.Rounded.Security
+    TelegriveDestination.SHARED_LINKS -> Icons.Rounded.Link
+    TelegriveDestination.AI_ASSISTANT -> Icons.Rounded.AutoAwesome
 }

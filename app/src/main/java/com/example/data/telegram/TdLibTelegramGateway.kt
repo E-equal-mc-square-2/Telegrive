@@ -1,14 +1,18 @@
 package com.example.data.telegram
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.os.Build
 import com.example.BuildConfig
 import com.example.domain.model.RemoteMetadataEnvelope
+import com.example.domain.model.TelegramAppUpdateEnvelope
 import com.example.domain.model.TelegriveConstants
 import com.example.domain.model.TelegramAuthStep
 import com.example.domain.model.TelegramUser
 import com.example.domain.telegram.RemoteChannelSnapshot
 import com.example.domain.telegram.RemoteFileRecord
+import com.example.domain.telegram.TelegramChannelAppUpdate
+import com.example.domain.telegram.TelegramChannelOption
 import com.example.domain.telegram.TelegramGateway
 import com.example.domain.telegram.TelegramRateLimitException
 import com.example.domain.telegram.TelegramSessionExpiredException
@@ -59,6 +63,9 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
 
     @Volatile
     private var currentUser: TelegramUser? = null
+
+    @Volatile
+    private var consecutiveClosedRestarts: Int = 0
 
     private fun configuredApiId(): Int = BuildConfig.TELEGRAM_API_ID.trim().toIntOrNull() ?: 0
     private fun configuredApiHash(): String = BuildConfig.TELEGRAM_API_HASH.trim()
@@ -114,10 +121,14 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                 )
             }
             is TdApi.UpdateNewMessage -> {
-                val text = (obj.message.content as? TdApi.MessageText)?.text?.text
-                if (text != null && text.startsWith(TelegriveConstants.METADATA_MESSAGE_PREFIX)) {
-                    val raw = text.removePrefix(TelegriveConstants.METADATA_MESSAGE_PREFIX)
-                    runCatching { json.decodeFromString<RemoteMetadataEnvelope>(raw) }
+                val rawText = when (val msgContent = obj.message.content) {
+                    is TdApi.MessageText -> msgContent.text.text
+                    is TdApi.MessageDocument -> msgContent.caption.text
+                    else -> null
+                }
+                val payloadJson = TelegriveConstants.decodeMetadataPayload(rawText)
+                if (payloadJson != null) {
+                    runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }
                         .getOrNull()
                         ?.let { incomingMetadata.tryEmit(it) }
                 }
@@ -166,6 +177,7 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                 )
             }
             is TdApi.AuthorizationStateReady -> {
+                consecutiveClosedRestarts = 0
                 scope.launch {
                     val userRes = getCurrentUser()
                     userRes.onSuccess { user ->
@@ -186,7 +198,18 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                 client = null
                 currentUser = null
                 _isConnected.value = false
-                start()
+                val attempt = ++consecutiveClosedRestarts
+                if (attempt <= 3) {
+                    scope.launch {
+                        kotlinx.coroutines.delay(attempt * 1_500L)
+                        start()
+                    }
+                } else {
+                    _authStep.value = TelegramAuthStep.Error(
+                        "Telegram connection closed repeatedly. Tap retry to reconnect.",
+                        TelegramAuthStep.WaitPhoneOrQr
+                    )
+                }
             }
         }
     }
@@ -278,6 +301,35 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
         }
     }
 
+    private suspend fun archiveAndMuteChannelForever(chatId: Long) {
+        runCatching {
+            sendAsync(
+                TdApi.SetChatNotificationSettings(
+                    chatId,
+                    TdApi.ChatNotificationSettings(
+                        false,         // useDefaultMuteFor
+                        Int.MAX_VALUE, // muteFor (mute forever)
+                        false,         // useDefaultSound
+                        0L,            // soundId (silent)
+                        false,         // useDefaultShowPreview
+                        false,         // showPreview
+                        false,         // useDefaultMuteStories
+                        true,          // muteStories
+                        false,         // useDefaultStorySound
+                        0L,            // storySoundId
+                        false,         // useDefaultShowStoryPoster
+                        false,         // showStoryPoster
+                        false,         // useDefaultDisablePinnedMessageNotifications
+                        true,          // disablePinnedMessageNotifications
+                        false,         // useDefaultDisableMentionNotifications
+                        true           // disableMentionNotifications
+                    )
+                )
+            )
+        }
+        runCatching { sendAsync(TdApi.AddChatToList(chatId, TdApi.ChatListArchive())) }
+    }
+
     override suspend fun findExistingStorageChannel(preferredChannelId: Long): Result<Long?> {
         return runCatching {
             var foundId: Long? = null
@@ -288,12 +340,17 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                 }
             }
             if (foundId == null) {
-                val chatsObj = sendAsync(TdApi.GetChats(TdApi.ChatListMain(), 100)).getOrThrow() as TdApi.Chats
-                for (chatId in chatsObj.chatIds) {
+                val mainChats = sendAsync(TdApi.GetChats(TdApi.ChatListMain(), 100)).getOrNull() as? TdApi.Chats
+                val archivedChats = sendAsync(TdApi.GetChats(TdApi.ChatListArchive(), 100)).getOrNull() as? TdApi.Chats
+                val candidateIds = ((mainChats?.chatIds?.toList().orEmpty()) +
+                    (archivedChats?.chatIds?.toList().orEmpty())).distinct()
+                for (chatId in candidateIds) {
                     val chat = sendAsync(TdApi.GetChat(chatId)).getOrNull() as? TdApi.Chat ?: continue
                     val supergroupType = chat.type as? TdApi.ChatTypeSupergroup ?: continue
                     if (!supergroupType.isChannel) continue
-                    if (chat.title == TelegriveConstants.STORAGE_CHANNEL_TITLE) {
+                    if (chat.title == TelegriveConstants.STORAGE_CHANNEL_TITLE ||
+                        chat.title == TelegriveConstants.LEGACY_STORAGE_CHANNEL_TITLE
+                    ) {
                         foundId = chat.id
                         break
                     }
@@ -306,14 +363,14 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                 }
             }
             if (foundId != null) {
-                runCatching { sendAsync(TdApi.AddChatToList(foundId, TdApi.ChatListArchive())) }
+                archiveAndMuteChannelForever(foundId)
             }
             foundId
         }
     }
 
     override suspend fun createStorageChannel(): Result<Long> {
-        val description = "Private Telegrive Cloud Storage Channel ${TelegriveConstants.STORAGE_CHANNEL_TAG}. Do not delete."
+        val description = "Private KilooDrive Cloud Storage Vault ${TelegriveConstants.STORAGE_CHANNEL_TAG}. Auto-muted & archived."
         return sendAsync(
             TdApi.CreateNewSupergroupChat(
                 TelegriveConstants.STORAGE_CHANNEL_TITLE,
@@ -326,7 +383,7 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
             )
         ).mapCatching { obj ->
             val chatId = (obj as? TdApi.Chat)?.id ?: error("Channel creation did not return Chat")
-            runCatching { sendAsync(TdApi.AddChatToList(chatId, TdApi.ChatListArchive())) }
+            archiveAndMuteChannelForever(chatId)
             chatId
         }
     }
@@ -336,11 +393,25 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
         localFile: File,
         fileName: String,
         captionMetadata: String,
-        onProgress: (Int) -> Unit
+        onProgress: (Int) -> Unit,
+        thumbnailFile: File?
     ): Result<TelegramUploadResult> {
         return runCatching {
+            val inputThumbnail = thumbnailFile
+                ?.takeIf { it.exists() && it.length() > 0L }
+                ?.let { thumb ->
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(thumb.absolutePath, bounds)
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        val w = bounds.outWidth.coerceIn(1, 320)
+                        val h = bounds.outHeight.coerceIn(1, 320)
+                        TdApi.InputThumbnail(TdApi.InputFileLocal(thumb.absolutePath), w, h)
+                    } else {
+                        null
+                    }
+                }
             val content = TdApi.InputMessageDocument(
-                TdApi.InputDocument(TdApi.InputFileLocal(localFile.absolutePath), null, false),
+                TdApi.InputDocument(TdApi.InputFileLocal(localFile.absolutePath), inputThumbnail, false),
                 TdApi.FormattedText(captionMetadata, emptyArray())
             )
             val sentMsg = sendAsync(
@@ -364,6 +435,7 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                     completion.await()
                 }
                 onProgress(100)
+                runCatching { sendAsync(TdApi.AddChatToList(channelId, TdApi.ChatListArchive())) }
                 val finalDoc = (finalMessage.content as? TdApi.MessageDocument)?.document?.document
                 TelegramUploadResult(
                     telegramMessageId = finalMessage.id,
@@ -378,13 +450,75 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
     }
 
     override suspend fun sendMetadataEnvelope(channelId: Long, envelopeJson: String): Result<Long> {
-        val text = "${TelegriveConstants.METADATA_MESSAGE_PREFIX}$envelopeJson"
+        val encoded = TelegriveConstants.encodeMetadataCaption(envelopeJson)
+        val text = if (encoded.length <= 4000) encoded else encoded.take(4000)
         val content = TdApi.InputMessageText(TdApi.FormattedText(text, emptyArray()), null, true)
         return sendAsync(
             TdApi.SendMessage(channelId, null, null, null, null, content)
         ).mapCatching { obj ->
+            runCatching { sendAsync(TdApi.AddChatToList(channelId, TdApi.ChatListArchive())) }
             (obj as TdApi.Message).id
         }
+    }
+
+    override suspend fun editFileMetadataCaption(
+        channelId: Long,
+        messageId: Long,
+        captionMetadata: String
+    ): Result<Unit> {
+        return sendAsync(
+            TdApi.EditMessageCaption(
+                channelId,
+                messageId,
+                null,
+                TdApi.FormattedText(captionMetadata, emptyArray()),
+                false
+            )
+        ).map { }
+    }
+
+    override suspend fun findAllMessageIdsForFile(
+        channelId: Long,
+        fileId: String
+    ): Result<List<Long>> = runCatching {
+        val matched = linkedSetOf<Long>()
+        var fromMessageId = 0L
+        var pages = 0
+        while (pages < 50) {
+            val history = sendAsync(
+                TdApi.GetChatHistory(channelId, fromMessageId, 0, 100, false)
+            ).getOrThrow() as TdApi.Messages
+            if (history.messages.isEmpty()) break
+
+            for (msg in history.messages) {
+                when (val content = msg.content) {
+                    is TdApi.MessageText -> {
+                        val payloadJson = TelegriveConstants.decodeMetadataPayload(content.text.text)
+                        if (payloadJson != null) {
+                            val env = runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }.getOrNull()
+                            if (env?.fileId == fileId) {
+                                matched.add(msg.id)
+                            }
+                        }
+                    }
+                    is TdApi.MessageDocument -> {
+                        val payloadJson = TelegriveConstants.decodeMetadataPayload(content.caption.text)
+                        if (payloadJson != null) {
+                            val env = runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }.getOrNull()
+                            if (env?.fileId == fileId) {
+                                matched.add(msg.id)
+                            }
+                        } else if ("tg_${msg.id}" == fileId) {
+                            matched.add(msg.id)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            fromMessageId = history.messages.last().id
+            pages++
+        }
+        matched.toList()
     }
 
     override suspend fun downloadFile(
@@ -455,23 +589,18 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                 for (msg in history.messages) {
                     when (val content = msg.content) {
                         is TdApi.MessageText -> {
-                            val text = content.text.text
-                            if (text.startsWith(TelegriveConstants.METADATA_MESSAGE_PREFIX)) {
-                                val raw = text.removePrefix(TelegriveConstants.METADATA_MESSAGE_PREFIX)
-                                runCatching { json.decodeFromString<RemoteMetadataEnvelope>(raw) }
+                            val payloadJson = TelegriveConstants.decodeMetadataPayload(content.text.text)
+                            if (payloadJson != null) {
+                                runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }
                                     .getOrNull()
                                     ?.let { envelopes.add(it) }
                             }
                         }
                         is TdApi.MessageDocument -> {
                             val doc = content.document
-                            val caption = content.caption.text
-                            val envelope = if (caption.startsWith(TelegriveConstants.METADATA_MESSAGE_PREFIX)) {
-                                runCatching {
-                                    json.decodeFromString<RemoteMetadataEnvelope>(
-                                        caption.removePrefix(TelegriveConstants.METADATA_MESSAGE_PREFIX)
-                                    )
-                                }.getOrNull()
+                            val payloadJson = TelegriveConstants.decodeMetadataPayload(content.caption.text)
+                            val envelope = if (payloadJson != null) {
+                                runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }.getOrNull()
                             } else null
 
                             files.add(
@@ -483,7 +612,55 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
                                     mimeType = envelope?.mimeType ?: doc.mimeType,
                                     sizeBytes = envelope?.sizeBytes ?: doc.document.size,
                                     createdAtMs = (msg.date.toLong()) * 1000L,
-                                    captionEnvelope = envelope
+                                    captionEnvelope = envelope,
+                                    telegramThumbFileId = doc.thumbnail?.file?.id,
+                                    telegramThumbRemoteFileId = doc.thumbnail?.file?.remote?.id
+                                )
+                            )
+                        }
+                        is TdApi.MessagePhoto -> {
+                            val sizes = content.photo.sizes
+                            val largest = sizes.maxByOrNull { it.width.toLong() * it.height.toLong() }
+                            val thumb = sizes.firstOrNull { it.width >= 200 } ?: sizes.firstOrNull()
+                            if (largest != null) {
+                                val payloadJson = TelegriveConstants.decodeMetadataPayload(content.caption.text)
+                                val envelope = if (payloadJson != null) {
+                                    runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }.getOrNull()
+                                } else null
+                                files.add(
+                                    RemoteFileRecord(
+                                        telegramMessageId = msg.id,
+                                        telegramFileId = largest.photo.id,
+                                        telegramRemoteFileId = largest.photo.remote.id,
+                                        fileName = envelope?.name ?: "photo_${msg.id}.jpg",
+                                        mimeType = envelope?.mimeType ?: "image/jpeg",
+                                        sizeBytes = envelope?.sizeBytes ?: largest.photo.size,
+                                        createdAtMs = (msg.date.toLong()) * 1000L,
+                                        captionEnvelope = envelope,
+                                        telegramThumbFileId = thumb?.photo?.id,
+                                        telegramThumbRemoteFileId = thumb?.photo?.remote?.id
+                                    )
+                                )
+                            }
+                        }
+                        is TdApi.MessageVideo -> {
+                            val vid = content.video
+                            val payloadJson = TelegriveConstants.decodeMetadataPayload(content.caption.text)
+                            val envelope = if (payloadJson != null) {
+                                runCatching { json.decodeFromString<RemoteMetadataEnvelope>(payloadJson) }.getOrNull()
+                            } else null
+                            files.add(
+                                RemoteFileRecord(
+                                    telegramMessageId = msg.id,
+                                    telegramFileId = vid.video.id,
+                                    telegramRemoteFileId = vid.video.remote.id,
+                                    fileName = envelope?.name ?: vid.fileName.ifBlank { "video_${msg.id}.mp4" },
+                                    mimeType = envelope?.mimeType ?: vid.mimeType.ifBlank { "video/mp4" },
+                                    sizeBytes = envelope?.sizeBytes ?: vid.video.size,
+                                    createdAtMs = (msg.date.toLong()) * 1000L,
+                                    captionEnvelope = envelope,
+                                    telegramThumbFileId = vid.thumbnail?.file?.id,
+                                    telegramThumbRemoteFileId = vid.thumbnail?.file?.remote?.id
                                 )
                             )
                         }
@@ -505,8 +682,111 @@ class TdLibTelegramGateway(private val context: Context) : TelegramGateway {
     }
 
     override suspend fun deleteMessagesPermanently(channelId: Long, messageIds: List<Long>): Result<Unit> {
-        if (messageIds.isEmpty()) return Result.success(Unit)
-        return sendAsync(TdApi.DeleteMessages(channelId, messageIds.toLongArray(), true)).map { }
+        val validIds = messageIds.filter { it > 0L }.distinct()
+        if (validIds.isEmpty()) return Result.success(Unit)
+        return runCatching {
+            validIds.chunked(50).forEach { batch ->
+                sendAsync(TdApi.DeleteMessages(channelId, batch.toLongArray(), true)).getOrThrow()
+            }
+        }
+    }
+
+    override suspend fun listAvailableChannels(): Result<List<TelegramChannelOption>> = runCatching {
+        val options = mutableListOf<TelegramChannelOption>()
+        val mainChats = sendAsync(TdApi.GetChats(TdApi.ChatListMain(), 100)).getOrNull() as? TdApi.Chats
+        val archiveChats = sendAsync(TdApi.GetChats(TdApi.ChatListArchive(), 50)).getOrNull() as? TdApi.Chats
+        val allIds = ((mainChats?.chatIds?.toList().orEmpty()) + (archiveChats?.chatIds?.toList().orEmpty())).distinct()
+        for (chatId in allIds) {
+            val chat = sendAsync(TdApi.GetChat(chatId)).getOrNull() as? TdApi.Chat ?: continue
+            val sg = chat.type as? TdApi.ChatTypeSupergroup ?: continue
+            if (!sg.isChannel) continue
+            if (chat.title == TelegriveConstants.STORAGE_CHANNEL_TITLE ||
+                chat.title == TelegriveConstants.LEGACY_STORAGE_CHANNEL_TITLE
+            ) {
+                continue
+            }
+            val full = sendAsync(TdApi.GetSupergroupFullInfo(sg.supergroupId)).getOrNull() as? TdApi.SupergroupFullInfo
+            val isUpdate = chat.title == TelegriveConstants.UPDATE_CHANNEL_TITLE ||
+                full?.description?.contains(TelegriveConstants.UPDATE_CHANNEL_TAG) == true
+            options.add(
+                TelegramChannelOption(
+                    channelId = chat.id,
+                    title = chat.title,
+                    isUpdateChannel = isUpdate
+                )
+            )
+        }
+        options.sortedByDescending { it.isUpdateChannel }
+    }
+
+    override suspend fun findAppUpdateChannel(preferredChannelId: Long): Result<Long?> = runCatching {
+        if (preferredChannelId != 0L) {
+            val chat = sendAsync(TdApi.GetChat(preferredChannelId)).getOrNull() as? TdApi.Chat
+            if (chat != null && chat.type is TdApi.ChatTypeSupergroup) {
+                return@runCatching chat.id
+            }
+        }
+        val channels = listAvailableChannels().getOrDefault(emptyList())
+        channels.firstOrNull { it.isUpdateChannel }?.channelId
+    }
+
+    override suspend fun createAppUpdateChannel(): Result<Long> {
+        val description = "Official KilooDrive Private App Updates ${TelegriveConstants.UPDATE_CHANNEL_TAG}"
+        return sendAsync(
+            TdApi.CreateNewSupergroupChat(
+                TelegriveConstants.UPDATE_CHANNEL_TITLE,
+                false,
+                true,
+                description,
+                null,
+                0,
+                false
+            )
+        ).mapCatching { obj ->
+            (obj as? TdApi.Chat)?.id ?: error("Update channel creation did not return Chat")
+        }
+    }
+
+    override suspend fun publishAppUpdateToChannel(
+        channelId: Long,
+        apkFile: File,
+        envelope: TelegramAppUpdateEnvelope,
+        onProgress: (Int) -> Unit
+    ): Result<Long> {
+        val caption = "${TelegriveConstants.UPDATE_METADATA_PREFIX}${json.encodeToString(envelope)}"
+        return uploadFile(
+            channelId = channelId,
+            localFile = apkFile,
+            fileName = apkFile.name,
+            captionMetadata = caption,
+            onProgress = onProgress
+        ).map { it.telegramMessageId }
+    }
+
+    override suspend fun fetchChannelAppUpdates(channelId: Long): Result<List<TelegramChannelAppUpdate>> = runCatching {
+        val updates = mutableListOf<TelegramChannelAppUpdate>()
+        val history = sendAsync(
+            TdApi.GetChatHistory(channelId, 0L, 0, 50, false)
+        ).getOrThrow() as TdApi.Messages
+
+        for (msg in history.messages) {
+            val docMsg = msg.content as? TdApi.MessageDocument ?: continue
+            val caption = docMsg.caption.text
+            if (!caption.startsWith(TelegriveConstants.UPDATE_METADATA_PREFIX)) continue
+            val raw = caption.removePrefix(TelegriveConstants.UPDATE_METADATA_PREFIX)
+            val env = runCatching { json.decodeFromString<TelegramAppUpdateEnvelope>(raw) }.getOrNull() ?: continue
+            updates.add(
+                TelegramChannelAppUpdate(
+                    channelId = channelId,
+                    messageId = msg.id,
+                    telegramFileId = docMsg.document.document.id,
+                    telegramRemoteFileId = docMsg.document.document.remote.id,
+                    fileName = docMsg.document.fileName,
+                    envelope = env
+                )
+            )
+        }
+        updates.sortedByDescending { it.envelope.versionCode }
     }
 
     override fun observeIncomingMetadataUpdates(): Flow<RemoteMetadataEnvelope> = incomingMetadata.asSharedFlow()

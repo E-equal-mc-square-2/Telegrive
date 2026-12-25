@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -83,9 +84,17 @@ fun AuthScreen(
     onSubmitPassword: (String) -> Unit,
     onApproveChannelCreation: () -> Unit,
     onOpenPremiumCatalog: () -> Unit,
+    onBack: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val scroll = rememberScrollState()
+    val canStepBack = onBack != null &&
+        authStep !is TelegramAuthStep.WaitPhoneOrQr &&
+        authStep !is TelegramAuthStep.Initializing &&
+        authStep !is TelegramAuthStep.ConfigurationRequired
+    BackHandler(enabled = canStepBack) {
+        onBack?.invoke()
+    }
     Box(
         modifier = modifier.fillMaxSize()
     ) {
@@ -114,7 +123,7 @@ fun AuthScreen(
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_hero_vault_1797270022653),
-                    contentDescription = "Telegrive Private Cloud Illustration",
+                    contentDescription = "KilooDrive Private Cloud Illustration",
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
@@ -136,7 +145,7 @@ fun AuthScreen(
                         .padding(18.dp)
                 ) {
                     Text(
-                        text = "Telegrive",
+                        text = "KilooDrive",
                         style = MaterialTheme.typography.displayMedium,
                         color = Color(0xFFF5F3FA)
                     )
@@ -215,7 +224,7 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "No separate Telegrive account or password needed. Your Telegram session stays strictly on this device.",
+                            text = "No separate KilooDrive account or password needed. Your Telegram session stays strictly on this device.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -254,6 +263,15 @@ fun AuthScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Sign in with QR Code")
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        TextButton(
+                            onClick = onOpenPremiumCatalog,
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .testTag("auth_browse_plans_button")
+                        ) {
+                            Text("View Storage Plans & Offline Key Activation")
+                        }
                     }
                 }
 
@@ -289,12 +307,21 @@ fun AuthScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         TextButton(
                             onClick = onRequestQr,
                             modifier = Modifier.align(Alignment.CenterHorizontally)
                         ) {
                             Text("Refresh QR Code")
+                        }
+                        if (onBack != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            TextButton(
+                                onClick = onBack,
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            ) {
+                                Text("← Back / Change Phone Number", color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -343,6 +370,15 @@ fun AuthScreen(
                         ) {
                             Text("Resend Code")
                         }
+                        if (onBack != null) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            TextButton(
+                                onClick = onBack,
+                                modifier = Modifier.align(Alignment.CenterHorizontally)
+                            ) {
+                                Text("← Back / Change Phone Number", color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
                 }
 
@@ -378,6 +414,17 @@ fun AuthScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Send Verification Email")
+                        }
+                        if (onBack != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            TextButton(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .testTag("auth_back_button")
+                            ) {
+                                Text("← Back / Change Login", color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -415,6 +462,17 @@ fun AuthScreen(
                         ) {
                             Text("Verify Email Code")
                         }
+                        if (onBack != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            TextButton(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .testTag("auth_back_button")
+                            ) {
+                                Text("← Back / Change Login", color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                     }
                 }
 
@@ -428,7 +486,7 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Enter your Telegram cloud password directly inside Telegram's official TDLib flow. Telegrive never stores this password.",
+                            text = "Enter your Telegram cloud password directly inside Telegram's official TDLib flow. KilooDrive never stores this password.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -461,6 +519,17 @@ fun AuthScreen(
                                 .testTag("auth_password_submit")
                         ) {
                             Text("Verify Password")
+                        }
+                        if (onBack != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            TextButton(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .testTag("auth_back_button")
+                            ) {
+                                Text("← Back / Change Account", color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -499,9 +568,8 @@ fun AuthScreen(
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = "Welcome, ${authStep.user.displayName}.\n\n" +
-                                        "No existing cloud storage was found. " +
-                                        "With your permission, Telegrive will set up your secure private cloud workspace to store your files and folder sync metadata. " +
-                                        "Only you control your cloud.",
+                                        "With your permission, KilooDrive will create an auto-muted, archived private storage vault inside your own Telegram account so your main chat list stays clean.\n\n" +
+                                        "No fragile recovery key is required for standard Drive files—signing back into Telegram on any phone automatically restores all your files and folders.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -515,6 +583,15 @@ fun AuthScreen(
                                         .testTag("create_channel_consent_button")
                                 ) {
                                     Text(if (isBusy) "Creating Cloud…" else "Allow to create cloud")
+                                }
+                                if (onBack != null) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    TextButton(
+                                        onClick = onBack,
+                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                    ) {
+                                        Text("← Switch Telegram Account", color = MaterialTheme.colorScheme.primary)
+                                    }
                                 }
                             }
                         }
@@ -542,6 +619,17 @@ fun AuthScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text("Retry with QR Login")
+                        }
+                        if (onBack != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            TextButton(
+                                onClick = onBack,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .testTag("auth_back_button")
+                            ) {
+                                Text("← Back to Phone Login", color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                 }
@@ -609,14 +697,14 @@ fun AppLockScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Lock,
-                            contentDescription = "Telegrive Locked",
+                            contentDescription = "KilooDrive Locked",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(28.dp)
                         )
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
-                        text = "Telegrive is Locked",
+                        text = "KilooDrive is Locked",
                         style = MaterialTheme.typography.headlineMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )

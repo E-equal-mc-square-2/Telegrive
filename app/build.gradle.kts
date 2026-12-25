@@ -17,7 +17,7 @@ android {
     val ciVersionCode = (project.findProperty("telegriveVersionCode") as? String)?.toIntOrNull() ?: 1
     val ciVersionName = (project.findProperty("telegriveVersionName") as? String)?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
-    applicationId = "com.telegrive.mm.app"
+    applicationId = "com.kiloodrive.mm.app"
     minSdk = 26
     targetSdk = 36
     versionCode = ciVersionCode
@@ -142,14 +142,15 @@ dependencies {
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
   implementation(libs.firebase.appcheck.recaptcha)
-  debugImplementation(libs.firebase.appcheck.debug)
+  implementation(libs.firebase.appcheck.debug)
   implementation(libs.androidx.credentials)
   implementation(libs.androidx.credentials.play.services)
   implementation(libs.googleid)
   implementation(libs.okhttp)
 
+  implementation(libs.firebase.ai)
+
   // Unused template dependencies remain commented out for APK size optimization:
-  // implementation(libs.firebase.ai)
   // implementation(libs.converter.moshi)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)

@@ -49,14 +49,43 @@ data class CloudFileEntity(
     val localCachedPath: String? = null,
     val isDownloadedOffline: Boolean = false,
     val isFavorite: Boolean = false,
+    val isHiddenFromPhotos: Boolean = false,
     val isTrashed: Boolean = false,
     val trashedAtMs: Long? = null,
     val isPrivateSpace: Boolean = false,
     val isEncryptedClientSide: Boolean = false,
     val albumName: String? = null,
     val sha256Hash: String? = null,
-    val syncState: String = "SYNCED" // SYNCED, PENDING_UPLOAD, UPLOADING, PENDING_META, FAILED
-)
+    val syncState: String = "SYNCED", // SYNCED, PENDING_UPLOAD, UPLOADING, PENDING_META, FAILED
+    val originalName: String = "",
+    val capturedAtMs: Long = 0L,
+    val addedAtMs: Long = 0L,
+    val uploadedAtMs: Long = 0L,
+    val partManifestId: String? = null
+) {
+    /**
+     * Authoritative timeline timestamp for sorting & grouping:
+     * prefers authentic capture date, then addedAt, then createdAt.
+     */
+    fun sortTimestampMs(): Long =
+        capturedAtMs.takeIf { it > 0L }
+            ?: addedAtMs.takeIf { it > 0L }
+            ?: createdAtMs
+
+    fun displayName(): String = com.example.util.FileNameUtils.resolveDisplayName(
+        originalName = originalName,
+        fallbackName = name,
+        mimeType = mimeType,
+        createdAtMs = sortTimestampMs()
+    )
+
+    fun exportFileName(): String = com.example.util.FileNameUtils.resolveExportFileName(
+        originalName = originalName,
+        fallbackName = name,
+        mimeType = mimeType,
+        createdAtMs = sortTimestampMs()
+    )
+}
 
 @Entity(
     tableName = "pending_operations",
@@ -119,3 +148,65 @@ data class PricingTierEntity(
     val isEnabled: Boolean = true,
     val sortOrder: Int = 0
 )
+
+@Entity(
+    tableName = "share_links",
+    indices = [Index("fileId"), Index(value = ["token"], unique = true)]
+)
+data class ShareLinkEntity(
+    @PrimaryKey val id: String,
+    val token: String,
+    val fileId: String,
+    val fileName: String,
+    val sizeBytes: Long,
+    val mimeType: String,
+    val botUsername: String = "",
+    val webShareBaseUrl: String = "",
+    val createdAtMs: Long,
+    val expiresAtMs: Long? = null,
+    val passwordHash: String = "",
+    val passwordSalt: String = "",
+    val maxDownloads: Int = 0, // 0 = unlimited
+    val downloadCount: Int = 0,
+    val viewOnly: Boolean = false,
+    val isRevoked: Boolean = false
+)
+
+@Entity(
+    tableName = "part_manifests",
+    indices = [Index("fileId")]
+)
+data class PartManifestEntity(
+    @PrimaryKey val id: String,
+    val fileId: String,
+    val originalName: String,
+    val mimeType: String,
+    val totalSizeBytes: Long,
+    val wholeFileSha256: String,
+    val partSizeBytes: Long,
+    val partCount: Int,
+    val manifestTelegramMessageId: Long? = null,
+    val status: String = "PENDING", // PENDING, UPLOADING, VERIFIED, DOWNLOADING, FAILED
+    val createdAtMs: Long = System.currentTimeMillis(),
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "part_records",
+    primaryKeys = ["manifestId", "partIndex"],
+    indices = [Index("manifestId")]
+)
+data class PartRecordEntity(
+    val manifestId: String,
+    val partIndex: Int, // 1-based (.part001, .part002, ...)
+    val partFileName: String,
+    val sizeBytes: Long,
+    val sha256: String,
+    val telegramMessageId: Long? = null,
+    val telegramRemoteFileId: String? = null,
+    val localTempPath: String? = null,
+    val status: String = "PENDING", // PENDING, UPLOADED, DOWNLOADED, CORRUPTED, FAILED
+    val retryCount: Int = 0,
+    val lastError: String? = null
+)
+

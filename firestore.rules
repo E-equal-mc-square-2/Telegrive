@@ -64,7 +64,7 @@ service cloud.firestore {
              data.apkFileName is string && data.apkFileName.size() >= 1 && data.apkFileName.size() <= 180 &&
              data.apkSizeBytes is int && data.apkSizeBytes >= 0 && data.apkSizeBytes <= 262144000 &&
              data.apkSha256 is string && data.apkSha256.size() <= 64 &&
-             data.packageName == 'com.telegrive.mm.app' &&
+             data.packageName == 'com.kiloodrive.mm.app' &&
              (!('signingCertSha256' in data) || (data.signingCertSha256 is string && data.signingCertSha256.size() <= 128)) &&
              data.mandatoryUpdate is bool &&
              data.minimumSupportedVersionCode is int && data.minimumSupportedVersionCode >= 1 &&
@@ -120,6 +120,21 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt) &&
              (!('activatedAt' in data) || isValidTimestamp(data.activatedAt)) &&
              data.expiresAtEpochMs is int && data.expiresAtEpochMs >= 0 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPricingCatalog(data) {
+      return data.catalogVersion is int && data.catalogVersion >= 1 &&
+             data.tiers is list && data.tiers.size() >= 1 && data.tiers.size() <= 25 &&
+             data.announcementId is string && data.announcementId.size() <= 80 &&
+             data.announcementTitle is string && data.announcementTitle.size() <= 160 &&
+             data.announcementMessage is string && data.announcementMessage.size() <= 1200 &&
+             data.announcementBadge is string && data.announcementBadge.size() <= 60 &&
+             data.effectiveNote is string && data.effectiveNote.size() <= 240 &&
+             data.changedSummary is string && data.changedSummary.size() <= 400 &&
+             data.aiGenerated is bool &&
+             data.publishedAtEpochMs is int && data.publishedAtEpochMs >= 0 &&
+             data.updatedByUid is string && data.updatedByUid == request.auth.uid &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -254,6 +269,28 @@ service cloud.firestore {
     // 9. Download Tickets: strictly server-only
     match /downloadTickets/{ticketId} {
       allow read, write: if false;
+    }
+
+    // 10. Pricing Catalog & AI Announcements: signed-in users can read current catalog doc; only Owner writes
+    match /pricingCatalog/{catalogId} {
+      allow get: if isSignedIn() && isValidId(catalogId);
+      allow list: if isOwner();
+      allow create, update: if isOwner() &&
+                               isValidId(catalogId) &&
+                               incoming().keys().hasAll([
+                                 'catalogVersion', 'tiers', 'announcementId', 'announcementTitle',
+                                 'announcementMessage', 'announcementBadge', 'effectiveNote',
+                                 'changedSummary', 'aiGenerated', 'publishedAtEpochMs',
+                                 'updatedByUid', 'updatedAt'
+                               ]) &&
+                               incoming().keys().hasOnly([
+                                 'catalogVersion', 'tiers', 'announcementId', 'announcementTitle',
+                                 'announcementMessage', 'announcementBadge', 'effectiveNote',
+                                 'changedSummary', 'aiGenerated', 'publishedAtEpochMs',
+                                 'updatedByUid', 'updatedAt'
+                               ]) &&
+                               isValidPricingCatalog(incoming());
+      allow delete: if false;
     }
   }
 }

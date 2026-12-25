@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KilooDrive Share</title>
+  <style>
+    :root {
+      --bg: #0b0816;
+      --glass: rgba(34, 24, 62, 0.72);
+      --rim: rgba(186, 152, 255, 0.28);
+      --violet: #9d6bff;
+      --text: #f5f2ff;
+      --muted: #b7aed6;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      color: var(--text);
+      background: radial-gradient(circle at 20% 10%, #2d1b69 0%, #0b0816 60%);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: var(--glass);
+      border: 1px solid var(--rim);
+      border-radius: 26px;
+      padding: 24px;
+      backdrop-filter: blur(18px);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #e4d4ff;
+      background: rgba(157, 107, 255, 0.2);
+      border: 1px solid var(--rim);
+      border-radius: 999px;
+      padding: 5px 10px;
+      margin-bottom: 12px;
+    }
+    h1 { font-size: 20px; margin: 0 0 6px; word-break: break-word; }
+    p { font-size: 13px; color: var(--muted); margin: 0 0 18px; line-height: 1.5; }
+    .btn {
+      display: block;
+      width: 100%;
+      text-align: center;
+      text-decoration: none;
+      background: linear-gradient(135deg, #8b5cf6, #c084fc);
+      color: #0b0816;
+      font-weight: 700;
+      border: none;
+      border-radius: 16px;
+      padding: 13px 16px;
+      cursor: pointer;
+    }
+    .meta {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">KilooDrive Shared Link</span>
+    <h1 id="title">Shared File</h1>
+    <p id="status">Opening verified link… This static page holds no Telegram session or vault keys.</p>
+    <div id="preview"></div>
+    <a id="openBtn" class="btn" href="#">Open in Telegram Bot</a>
+    <div class="meta">Protected token • Revocable anytime • Zero tracking beyond download count</div>
+  </main>
+  <script>
+    const token = location.pathname.split("/").filter(Boolean).pop() || "";
+    const bot = new URLSearchParams(location.search).get("bot") || "KilooDriveBot";
+    const statusEl = document.getElementById("status");
+    const openBtn = document.getElementById("openBtn");
+    if (!token || token.length < 16) {
+      statusEl.textContent = "Invalid or missing share token.";
+      openBtn.style.display = "none";
+    } else {
+      statusEl.textContent = "Use your Telegram app to fetch this verified file from KilooDrive. Links expire or stop working immediately when revoked.";
+      openBtn.href = `https://t.me/${encodeURIComponent(bot)}?start=${encodeURIComponent(token)}`;
+    }
+  </script>
+</body>
+</html>

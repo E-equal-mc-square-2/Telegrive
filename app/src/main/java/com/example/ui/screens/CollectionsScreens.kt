@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.EnhancedEncryption
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.RestoreFromTrash
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.CloudFileEntity
+import com.example.ui.components.CloudFilePreviewThumbnail
 import com.example.ui.components.CloudFileRowItem
 import com.example.ui.components.EmptyCloudState
 import com.example.ui.components.GlassCard
@@ -70,6 +72,8 @@ fun FavoritesScreen(
     files: List<CloudFileEntity>,
     onOpenFile: (CloudFileEntity) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onRequestPreview: (CloudFileEntity) -> Unit = {},
+    onOpenFileActions: (CloudFileEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -102,10 +106,23 @@ fun FavoritesScreen(
                             selectionMode = false,
                             onClick = { onOpenFile(file) },
                             onToggleSelect = {},
-                            onToggleFavorite = { onToggleFavorite(file.id) }
+                            onToggleFavorite = { onToggleFavorite(file.id) },
+                            onRequestPreview = onRequestPreview,
+                            trailingAction = {
+                                IconButton(
+                                    onClick = { onOpenFileActions(file) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "File options",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         )
                         if (index < files.lastIndex) {
-                            LiquidDivider(insetStart = 74.dp)
+                            LiquidDivider(insetStart = 78.dp)
                         }
                     }
                 }
@@ -119,6 +136,8 @@ fun RecentScreen(
     files: List<CloudFileEntity>,
     onOpenFile: (CloudFileEntity) -> Unit,
     onToggleFavorite: (String) -> Unit,
+    onRequestPreview: (CloudFileEntity) -> Unit = {},
+    onOpenFileActions: (CloudFileEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -173,10 +192,23 @@ fun RecentScreen(
                                 selectionMode = false,
                                 onClick = { onOpenFile(file) },
                                 onToggleSelect = {},
-                                onToggleFavorite = { onToggleFavorite(file.id) }
+                                onToggleFavorite = { onToggleFavorite(file.id) },
+                                onRequestPreview = onRequestPreview,
+                                trailingAction = {
+                                    IconButton(
+                                        onClick = { onOpenFileActions(file) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = "File options",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             )
                             if (index < activeList.lastIndex) {
-                                LiquidDivider(insetStart = 74.dp)
+                                LiquidDivider(insetStart = 78.dp)
                             }
                         }
                     }
@@ -197,6 +229,7 @@ fun PrivateSpaceScreen(
     onUploadPrivateUris: (List<Uri>) -> Unit,
     onOpenFile: (CloudFileEntity) -> Unit,
     onTrashFile: (String) -> Unit,
+    onOpenFileActions: (CloudFileEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val docPicker = rememberLauncherForActivityResult(
@@ -248,8 +281,8 @@ fun PrivateSpaceScreen(
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = "• App Lock (Biometric / PIN) protects local access on this device.\n" +
-                        "• Standard files use Telegram MTProto transport & private cloud storage.\n" +
-                        "• Client-Side AES-256-GCM encrypts Private Space files locally BEFORE upload. Keep your recovery key safe.",
+                        "• Standard Drive files & folders need NO recovery key—signing into Telegram on any phone restores everything automatically.\n" +
+                        "• Client-Side AES-256-GCM (optional below) encrypts Private Space files locally BEFORE upload; only files uploaded while this is ON require your recovery key.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -306,13 +339,13 @@ fun PrivateSpaceScreen(
                             onToggleFavorite = {},
                             trailingAction = {
                                 IconButton(
-                                    onClick = { onTrashFile(file.id) },
+                                    onClick = { onOpenFileActions(file) },
                                     modifier = Modifier.minimumInteractiveComponentSize()
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.DeleteForever,
-                                        contentDescription = "Move to Trash",
-                                        tint = StatusCoral
+                                        imageVector = Icons.Rounded.MoreVert,
+                                        contentDescription = "File options",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -440,9 +473,16 @@ fun TrashScreen(
                                 .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            CloudFilePreviewThumbnail(
+                                file = file,
+                                modifier = Modifier.size(44.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                compact = true
+                            )
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = file.name,
+                                    text = file.displayName(),
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
@@ -473,7 +513,7 @@ fun TrashScreen(
                             }
                         }
                         if (index < trashedFiles.lastIndex) {
-                            LiquidDivider()
+                            LiquidDivider(insetStart = 72.dp)
                         }
                     }
                 }
@@ -503,7 +543,7 @@ fun TrashScreen(
             }
         ) {
             Text(
-                text = "This will remove '${target.name}' from Telegrive and delete the underlying file from your private cloud. This action cannot be undone.",
+                text = "This will remove '${target.name}' from KilooDrive and delete the underlying file from your private cloud. This action cannot be undone.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

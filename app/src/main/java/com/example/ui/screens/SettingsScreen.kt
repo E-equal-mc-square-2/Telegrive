@@ -87,6 +87,13 @@ fun SettingsScreen(
     onSavePricingTier: (PricingTier) -> Unit,
     onResetPricingDefaults: () -> Unit,
     onNavigate: (TelegriveDestination) -> Unit,
+    isOwner: Boolean = false,
+    isLowRamDevice: Boolean = false,
+    onTogglePerformanceMode: (Boolean) -> Unit = {},
+    onSelectAppThemeStyle: (String) -> Unit = {},
+    onSelectUpdateChannel: (String) -> Unit = {},
+    onToggleWifiOnlyUpdates: (Boolean) -> Unit = {},
+    onSaveUpdateManifestUrl: (channel: String, url: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -94,6 +101,7 @@ fun SettingsScreen(
     var showPrivacyDialog by remember { mutableStateOf(false) }
     var showTermsDialog by remember { mutableStateOf(false) }
     var showOssDialog by remember { mutableStateOf(false) }
+    var showFaqDialog by remember { mutableStateOf(false) }
     var showPricingEditor by remember { mutableStateOf(false) }
     var editingTier by remember { mutableStateOf<PricingTier?>(null) }
 
@@ -119,7 +127,11 @@ fun SettingsScreen(
                 LiquidDivider()
                 SettingsInfoRow("User ID", user?.userId?.toString() ?: "—")
                 LiquidDivider()
-                SettingsInfoRow("Storage ID", if (channelId != 0L) channelId.toString() else "Not connected")
+                SettingsInfoRow(
+                    label = "Cloud Vault",
+                    value = if (channelId != 0L) "Private Vault Linked" else "Not connected",
+                    valueColor = if (channelId != 0L) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 LiquidDivider()
                 SettingsInfoRow(
                     label = "MTProto Session",
@@ -157,13 +169,19 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Cloud Usage", style = MaterialTheme.typography.titleSmall)
+                    Text("Channel Usage", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "${Formatters.formatBytes(storageBreakdown.usedBytes)} / ${Formatters.formatBytes(storageBreakdown.totalQuotaBytes)}",
+                        text = "${Formatters.formatBytes(storageBreakdown.usedBytes)} • Unlimited",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Your Telegram storage — no KilooDrive limit. Telegram's own rules/limits still apply.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(Modifier.height(10.dp))
                 LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
                 Spacer(Modifier.height(4.dp))
@@ -178,6 +196,15 @@ fun SettingsScreen(
                     LiquidSecondaryButton(onClick = onClearCache, modifier = Modifier.weight(1f)) {
                         Text("Clear Cache")
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                LiquidSecondaryButton(
+                    onClick = { onNavigate(TelegriveDestination.SHARED_LINKS) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_shared_links_button")
+                ) {
+                    Text("Manage Shared Links")
                 }
             }
         }
@@ -239,7 +266,43 @@ fun SettingsScreen(
             LiquidSectionHeader(title = "Appearance & Plans")
             Spacer(Modifier.height(8.dp))
             GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                SettingsSwitchRow("Dark Liquid Glass Theme", prefs.darkTheme, onToggleDarkTheme)
+                Text(
+                    text = "Theme Style (switches instantly)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                LiquidSegmentedControl(
+                    options = listOf("CLEAN_ORIGINAL", "VIOLET_LIQUID_GLASS"),
+                    selectedOption = prefs.appThemeStyle,
+                    labelProvider = { style ->
+                        if (style == "VIOLET_LIQUID_GLASS") "Violet Glass" else "Clean (Default)"
+                    },
+                    onSelect = onSelectAppThemeStyle
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (prefs.appThemeStyle == "VIOLET_LIQUID_GLASS") {
+                        "Cached violet surfaces — optional styling with zero live blur shaders."
+                    } else {
+                        "Flat solid surfaces for zero lag and best battery life."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (isLowRamDevice && prefs.appThemeStyle == "VIOLET_LIQUID_GLASS") {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Tip: Low-RAM device detected. Clean theme is recommended for smoother scrolling.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                SettingsSwitchRow("Dark Mode", prefs.darkTheme, onToggleDarkTheme)
+                LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                SettingsSwitchRow("Performance Mode (force flat surfaces, faster scroll)", prefs.performanceMode, onTogglePerformanceMode)
                 LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
                 Spacer(Modifier.height(10.dp))
                 Row(
@@ -249,7 +312,7 @@ fun SettingsScreen(
                 ) {
                     Text("Current Plan", style = MaterialTheme.typography.bodyMedium)
                     LiquidPillBadge(
-                        text = "${licenseEvaluation.certificate?.payload?.planName ?: "Kiddo"} • ${licenseEvaluation.status.label}",
+                        text = "${licenseEvaluation.certificate?.payload?.planName ?: "Free Core"} • ${licenseEvaluation.status.label}",
                         color = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -259,16 +322,27 @@ fun SettingsScreen(
                         onClick = { onNavigate(TelegriveDestination.PREMIUM) },
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Premium & Keys")
+                        Text("Pro Features")
                     }
-                    LiquidSecondaryButton(
-                        onClick = { showPricingEditor = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("open_pricing_editor_button")
-                    ) {
-                        Text("Edit Pricing")
+                    if (isOwner) {
+                        LiquidSecondaryButton(
+                            onClick = { showPricingEditor = true },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_pricing_editor_button")
+                        ) {
+                            Text("Edit Pricing")
+                        }
                     }
+                }
+                Spacer(Modifier.height(10.dp))
+                LiquidSecondaryButton(
+                    onClick = { onNavigate(TelegriveDestination.AI_ASSISTANT) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_devanta_ai_button")
+                ) {
+                    Text("De Vanta AI & Connector")
                 }
             }
         }
@@ -280,14 +354,14 @@ fun SettingsScreen(
             GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
                 val stateText = when (updateState) {
                     is UpdateState.Checking -> "Checking for updates..."
-                    is UpdateState.UpToDate -> "Telegrive is up to date (v$currentVersionName)"
+                    is UpdateState.UpToDate -> "KilooDrive is up to date (v$currentVersionName)"
                     is UpdateState.UpdateAvailable -> "New version v${updateState.metadata.version} available"
                     is UpdateState.Downloading -> "Downloading update (${(updateState.progress * 100).toInt()}%)..."
                     is UpdateState.Verifying -> "Verifying update package..."
                     is UpdateState.ReadyToInstall -> "Ready to install v${updateState.metadata.version}"
                     is UpdateState.InstallationPending -> "Installer launched"
                     is UpdateState.Failed -> "Update check failed"
-                    else -> "Automatic & manual update manager"
+                    else -> "Automatic & manual updates via Private Telegram Channel"
                 }
                 Text(
                     text = "Installed v$currentVersionName (Code $currentVersionCode)",
@@ -304,6 +378,42 @@ fun SettingsScreen(
                 LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
                 Spacer(Modifier.height(4.dp))
                 SettingsSwitchRow("Automatic update checks", prefs.autoCheckUpdates, onToggleAutoCheckUpdates)
+                LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                SettingsSwitchRow("Download updates on Wi-Fi only", prefs.wifiOnlyUpdates, onToggleWifiOnlyUpdates)
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Update channel",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                LiquidSegmentedControl(
+                    options = listOf("STABLE", "BETA"),
+                    selectedOption = prefs.updateChannel,
+                    labelProvider = { ch -> if (ch == "BETA") "Beta" else "Stable" },
+                    onSelect = onSelectUpdateChannel
+                )
+                Spacer(Modifier.height(10.dp))
+                var manifestUrlDraft by remember(prefs.updateChannel, prefs.updateManifestUrlStable, prefs.updateManifestUrlBeta) {
+                    mutableStateOf(
+                        if (prefs.updateChannel == "BETA") prefs.updateManifestUrlBeta else prefs.updateManifestUrlStable
+                    )
+                }
+                LiquidTextField(
+                    value = manifestUrlDraft,
+                    onValueChange = { manifestUrlDraft = it },
+                    label = "Custom HTTPS Manifest URL (optional)",
+                    placeholder = "https://.../latest.json",
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(6.dp))
+                LiquidSecondaryButton(
+                    onClick = { onSaveUpdateManifestUrl(prefs.updateChannel, manifestUrlDraft) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Save ${if (prefs.updateChannel == "BETA") "Beta" else "Stable"} Manifest URL")
+                }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     LiquidPrimaryButton(
@@ -316,7 +426,10 @@ fun SettingsScreen(
                     ) {
                         Text("Check Now")
                     }
-                    if (updateState is UpdateState.UpdateAvailable || updateState is UpdateState.ReadyToInstall) {
+                    if (updateState is UpdateState.UpdateAvailable ||
+                        updateState is UpdateState.ReadyToInstall ||
+                        updateState is UpdateState.NeedsInstallPermission
+                    ) {
                         LiquidSecondaryButton(
                             onClick = onOpenUpdateDialog,
                             modifier = Modifier
@@ -330,30 +443,50 @@ fun SettingsScreen(
             }
         }
 
-        // Owner Control Center (Backend-Verified Admin Gate)
-        item {
-            LiquidSectionHeader(title = "Administration")
-            Spacer(Modifier.height(8.dp))
-            GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Owner Control Center",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Manage APK releases, Telegram update storage, TG-PREM license keys, customer payments, and audit logs. Protected by Firebase Auth owner claims.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-                LiquidSecondaryButton(
-                    onClick = { onNavigate(TelegriveDestination.OWNER_PANEL) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("open_owner_panel_button")
-                ) {
-                    Text("Open Owner Panel")
+        // Owner Control Center & Offline Key Studio (Restricted strictly to Owner ID 2140020900)
+        if (isOwner) {
+            item {
+                LiquidSectionHeader(title = "Owner Administration")
+                Spacer(Modifier.height(8.dp))
+                GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Key Studio & Telegram App Updater",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Generate & verify Base64 phone-locked keys (team Generator + Checker) or push APK updates to your private Telegram channel.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    LiquidPrimaryButton(
+                        onClick = { onNavigate(TelegriveDestination.OFFLINE_KEY_STUDIO) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_offline_key_studio_button")
+                    ) {
+                        Text("Open Key Studio & Checker")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LiquidSecondaryButton(
+                        onClick = { onNavigate(TelegriveDestination.OWNER_PANEL) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_owner_panel_button")
+                    ) {
+                        Text("Open Owner Update Panel")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LiquidSecondaryButton(
+                        onClick = { onNavigate(TelegriveDestination.CHARLOTTE_DIRECT) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_charlotte_direct_button")
+                    ) {
+                        Text("Charlotte Direct (Owner Only)")
+                    }
                 }
             }
         }
@@ -363,7 +496,7 @@ fun SettingsScreen(
             LiquidSectionHeader(title = "About & Legal")
             Spacer(Modifier.height(8.dp))
             GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                Text("Telegrive v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
+                Text("KilooDrive v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "Made By Kilometres De Vanta • Sign E = mc²",
@@ -380,6 +513,10 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    TextButton(
+                        onClick = { showFaqDialog = true },
+                        modifier = Modifier.testTag("open_faq_dialog_button")
+                    ) { Text("FAQ") }
                     TextButton(onClick = { showPrivacyDialog = true }) { Text("Privacy") }
                     TextButton(onClick = { showTermsDialog = true }) { Text("Terms") }
                     TextButton(onClick = { showOssDialog = true }) { Text("Licenses") }
@@ -569,14 +706,14 @@ fun SettingsScreen(
     if (showPrivacyDialog) {
         LiquidGlassDialog(
             onDismissRequest = { showPrivacyDialog = false },
-            title = { Text("Telegrive Privacy Policy", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("KilooDrive Privacy Policy", style = MaterialTheme.typography.titleLarge) },
             confirmButton = { LiquidPrimaryButton(onClick = { showPrivacyDialog = false }) { Text("Close") } }
         ) {
             Text(
-                text = "1. Zero Developer File Servers: Telegrive communicates directly with Telegram via MTProto (TDLib). Your files, photos, and metadata reside in your own private Telegram cloud and local device database.\n\n" +
-                    "2. No Session Collection: Telegrive never collects or transmits your Telegram credentials, 2FA password, or session keys to any developer server.\n\n" +
-                    "3. Client-Side Encryption: Enable AES-256-GCM Private Space encryption in Telegrive for end-to-end client-side file encryption before upload.\n\n" +
-                    "4. Least-Privilege Permissions: Telegrive uses the Android Photo Picker and Storage Access Framework without requesting broad media storage permissions.",
+                text = "1. Zero Developer File Servers: KilooDrive communicates directly with Telegram via MTProto (TDLib). Your files, photos, and metadata reside in your own private Telegram cloud and local device database.\n\n" +
+                    "2. No Session Collection: KilooDrive never collects or transmits your Telegram credentials, 2FA password, or session keys to any developer server.\n\n" +
+                    "3. Client-Side Encryption: Enable AES-256-GCM Private Space encryption in KilooDrive for end-to-end client-side file encryption before upload.\n\n" +
+                    "4. Least-Privilege Permissions: KilooDrive uses the Android Photo Picker and Storage Access Framework without requesting broad media storage permissions.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -590,12 +727,16 @@ fun SettingsScreen(
             confirmButton = { LiquidPrimaryButton(onClick = { showTermsDialog = false }) { Text("Close") } }
         ) {
             Text(
-                text = "Telegrive is an independent commercial client powered by Telegram MTProto. Usage remains subject to Telegram's own file-size limits (2 GB standard), API rate limits, and Terms of Service.\n\n" +
-                    "Premium capacity licenses are issued per Telegram User ID by ${TelegriveConstants.OWNER_TELEGRAM_HANDLE} and verified offline using Ed25519 digital signatures. When a license expires, Telegrive locks premium operations without deleting your cloud files.",
+                text = "KilooDrive is an independent commercial client powered by Telegram MTProto. Usage remains subject to Telegram's own file-size limits (2 GB standard), API rate limits, and Terms of Service.\n\n" +
+                    "KilooDrive Pro licenses unlock convenience features only — never storage. Files remain in your private Telegram channel, and download/export are always free. Licenses are verified offline using Ed25519 digital signatures.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+
+    if (showFaqDialog) {
+        HonestFaqDialog(onDismiss = { showFaqDialog = false })
     }
 
     if (showOssDialog) {

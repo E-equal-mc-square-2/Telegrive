@@ -275,6 +275,58 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["releaseId", "expiresAtEpochMs", "createdAt"]
+    },
+    "PricingTierItem": {
+      "title": "PricingTierItem",
+      "description": "Single storage plan tier in global catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "type": "string" },
+        "quotaBytes": { "type": "integer" },
+        "monthlyPriceMmk": { "type": "integer" },
+        "yearlyDiscountPercent": { "type": "integer" },
+        "promoLabel": { "type": "string" },
+        "promoDiscountPercent": { "type": "integer" },
+        "enabled": { "type": "boolean" }
+      },
+      "required": ["id", "label", "quotaBytes", "monthlyPriceMmk", "yearlyDiscountPercent", "promoLabel", "promoDiscountPercent", "enabled"]
+    },
+    "PricingCatalog": {
+      "title": "PricingCatalog",
+      "description": "Owner-published pricing catalog and AI-generated price-change announcement visible to all signed-in users.",
+      "type": "object",
+      "properties": {
+        "catalogVersion": { "type": "integer" },
+        "tiers": {
+          "type": "array",
+          "items": { "$ref": "#/entities/PricingTierItem" }
+        },
+        "announcementId": { "type": "string" },
+        "announcementTitle": { "type": "string" },
+        "announcementMessage": { "type": "string" },
+        "announcementBadge": { "type": "string" },
+        "effectiveNote": { "type": "string" },
+        "changedSummary": { "type": "string" },
+        "aiGenerated": { "type": "boolean" },
+        "publishedAtEpochMs": { "type": "integer" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "catalogVersion",
+        "tiers",
+        "announcementId",
+        "announcementTitle",
+        "announcementMessage",
+        "announcementBadge",
+        "effectiveNote",
+        "changedSummary",
+        "aiGenerated",
+        "publishedAtEpochMs",
+        "updatedByUid",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -293,6 +345,10 @@
     "/appConfig/{configId}": {
       "schema": { "$ref": "#/entities/AppUpdateConfig" },
       "description": "Global active release configuration document (appConfig/current)."
+    },
+    "/pricingCatalog/{catalogId}": {
+      "schema": { "$ref": "#/entities/PricingCatalog" },
+      "description": "Global active pricing tiers & AI price announcement (pricingCatalog/current)."
     },
     "/licenses/{licenseId}": {
       "schema": { "$ref": "#/entities/LicenseRecord" },

@@ -240,7 +240,7 @@ test("Owner with admin doc & custom claims can read operational collections and 
       apkFileName: "Telegrive-v2.0.0.apk",
       apkSizeBytes: 52428800,
       apkSha256: "b".repeat(64),
-      packageName: "com.telegrive.mm.app",
+      packageName: "com.kiloodrive.mm.app",
       mandatoryUpdate: false,
       minimumSupportedVersionCode: 1,
       enabled: false,
@@ -264,7 +264,7 @@ test("Owner with admin doc & custom claims can read operational collections and 
       apkFileName: "huge.apk",
       apkSizeBytes: 300 * 1024 * 1024,
       apkSha256: "",
-      packageName: "com.telegrive.mm.app",
+      packageName: "com.kiloodrive.mm.app",
       mandatoryUpdate: false,
       minimumSupportedVersionCode: 1,
       enabled: false,
@@ -315,6 +315,79 @@ test("Owner with admin doc & custom claims can read operational collections and 
       ticketTtlSeconds: 180,
       updatedByUid: OWNER_UID,
       updatedAt: new Date(Date.now() + 60000),
+    })
+  );
+});
+
+test("PricingCatalog allows Owner publish, signed-in customer get, and blocks unauthenticated, list, or tampered writes", async () => {
+  await seedOwnerAdminDoc();
+  const dbOwner = ownerDb();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email_verified: true }).firestore(DATABASE_ID);
+  const anonDb = testEnv.unauthenticatedContext().firestore(DATABASE_ID);
+  const now = new Date(Date.now() - 3000);
+
+  const validCatalog = {
+    catalogVersion: 1,
+    tiers: [
+      {
+        id: "tier_500tb",
+        label: "Cosmic Galaxy Plan (500 TB)",
+        quotaBytes: 549755813888000,
+        monthlyPriceMmk: 800000,
+        yearlyDiscountPercent: 25,
+        promoLabel: "Cosmic Flagship",
+        promoDiscountPercent: 30,
+        enabled: true,
+      },
+    ],
+    announcementId: "ann_cosmic_500tb",
+    announcementTitle: "Cosmic Galaxy 500 TB Plan & Price Drop",
+    announcementMessage: "Our huge 500 TB plan is now live at an affordable MMK rate!",
+    announcementBadge: "500 TB Launch",
+    effectiveNote: "Effective immediately.",
+    changedSummary: "500 TB: 560,000 MMK/mo",
+    aiGenerated: true,
+    publishedAtEpochMs: Date.now(),
+    updatedByUid: OWNER_UID,
+    updatedAt: now,
+  };
+
+  // Unauthenticated cannot read or write
+  await assertFails(anonDb.collection("pricingCatalog").doc("current").get());
+  await assertFails(anonDb.collection("pricingCatalog").doc("current").set(validCatalog));
+
+  // Non-owner cannot create/update pricingCatalog
+  await assertFails(
+    aliceDb.collection("pricingCatalog").doc("current").set({
+      ...validCatalog,
+      updatedByUid: ALICE_UID,
+    })
+  );
+
+  // Owner can publish valid catalog
+  await assertSucceeds(dbOwner.collection("pricingCatalog").doc("current").set(validCatalog));
+
+  // Signed-in customer can get pricingCatalog/current, but cannot list all docs
+  await assertSucceeds(aliceDb.collection("pricingCatalog").doc("current").get());
+  await assertFails(aliceDb.collection("pricingCatalog").get());
+
+  // Tampered owner write with wrong updatedByUid, empty tiers, or ghost field fails
+  await assertFails(
+    dbOwner.collection("pricingCatalog").doc("current").set({
+      ...validCatalog,
+      updatedByUid: ALICE_UID,
+    })
+  );
+  await assertFails(
+    dbOwner.collection("pricingCatalog").doc("current").set({
+      ...validCatalog,
+      tiers: [],
+    })
+  );
+  await assertFails(
+    dbOwner.collection("pricingCatalog").doc("current").set({
+      ...validCatalog,
+      isEnabled: true,
     })
   );
 });

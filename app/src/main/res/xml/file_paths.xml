@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="telegrive_files" path="telegrive_downloads/" />
+    <files-path name="telegrive_staging" path="telegrive_staging/" />
     <cache-path name="telegrive_cache" path="telegrive_previews/" />
     <cache-path name="telegrive_updates" path="telegrive_updates/" />
 </paths>

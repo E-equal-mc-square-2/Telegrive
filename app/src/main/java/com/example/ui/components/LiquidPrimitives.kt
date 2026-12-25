@@ -74,11 +74,18 @@ import com.example.ui.theme.AmbientIndigoGlow
 import com.example.ui.theme.AmbientVioletGlow
 import com.example.ui.theme.StatusCoral
 
+val LocalPerformanceMode = androidx.compose.runtime.compositionLocalOf { false }
+val LocalAppThemeStyle = androidx.compose.runtime.compositionLocalOf { "CLEAN_ORIGINAL" }
+
+@Composable
+fun isFlatCleanMode(): Boolean = LocalPerformanceMode.current || LocalAppThemeStyle.current != "VIOLET_LIQUID_GLASS"
+
 @Composable
 fun isDarkGlassTheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
 /**
  * Ambient deep-obsidian backdrop with restrained violet and indigo radial illumination pools.
+ * In Performance Mode, swaps multi-layer radial shader draws for a lightweight flat violet-tinted surface.
  */
 @Composable
 fun LiquidGlassBackdrop(
@@ -86,6 +93,7 @@ fun LiquidGlassBackdrop(
     content: @Composable () -> Unit
 ) {
     val dark = isDarkGlassTheme()
+    val performanceMode = isFlatCleanMode()
     val bgColor = MaterialTheme.colorScheme.background
     val primary = MaterialTheme.colorScheme.primary
 
@@ -93,39 +101,55 @@ fun LiquidGlassBackdrop(
         modifier = modifier
             .fillMaxSize()
             .background(bgColor)
-            .drawBehind {
-                if (dark) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                AmbientVioletGlow.copy(alpha = 0.42f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.86f, size.height * 0.08f),
-                            radius = size.maxDimension * 0.62f
-                        )
-                    )
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                AmbientIndigoGlow.copy(alpha = 0.36f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.12f, size.height * 0.78f),
-                            radius = size.maxDimension * 0.58f
-                        )
-                    )
+            .let { base ->
+                if (performanceMode) {
+                    base
                 } else {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                primary.copy(alpha = 0.09f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.85f, size.height * 0.1f),
-                            radius = size.maxDimension * 0.6f
-                        )
-                    )
+                    base.drawBehind {
+                        if (dark) {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        AmbientVioletGlow.copy(alpha = 0.42f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.86f, size.height * 0.08f),
+                                    radius = size.maxDimension * 0.62f
+                                )
+                            )
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        AmbientIndigoGlow.copy(alpha = 0.36f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.12f, size.height * 0.78f),
+                                    radius = size.maxDimension * 0.58f
+                                )
+                            )
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primary.copy(alpha = 0.12f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.52f, size.height * 0.44f),
+                                    radius = size.maxDimension * 0.48f
+                                )
+                            )
+                        } else {
+                            drawRect(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(
+                                        primary.copy(alpha = 0.09f),
+                                        Color.Transparent
+                                    ),
+                                    center = Offset(size.width * 0.85f, size.height * 0.1f),
+                                    radius = size.maxDimension * 0.6f
+                                )
+                            )
+                        }
+                    }
                 }
             }
     ) {
@@ -146,80 +170,123 @@ fun GlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val dark = isDarkGlassTheme()
+    val performanceMode = isFlatCleanMode()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.985f else 1f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "glass_card_scale"
-    )
+    val scale = if (performanceMode || onClick == null) {
+        1f
+    } else {
+        animateFloatAsState(
+            targetValue = if (pressed) 0.985f else 1f,
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "glass_card_scale"
+        ).value
+    }
 
-    val fillBrush = if (dark) {
+    val solidFill = if (dark) {
         val base = if (highlighted) {
             MaterialTheme.colorScheme.surfaceContainerHigh
         } else {
             MaterialTheme.colorScheme.surfaceVariant
         }
-        Brush.verticalGradient(
-            colors = listOf(
-                base.copy(alpha = if (highlighted) 0.82f else 0.66f),
-                MaterialTheme.colorScheme.surface.copy(alpha = if (highlighted) 0.74f else 0.58f)
-            )
-        )
+        base.copy(alpha = if (highlighted) 0.86f else 0.74f)
     } else {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (highlighted) 0.96f else 0.86f),
-                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (highlighted) 0.45f else 0.28f)
-            )
-        )
+        Color.White.copy(alpha = if (highlighted) 0.97f else 0.9f)
     }
 
-    val rimBrush = if (dark) {
-        Brush.verticalGradient(
-            colors = if (highlighted) {
-                listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
-                    Color.White.copy(alpha = 0.08f)
-                )
-            } else {
-                listOf(
-                    Color.White.copy(alpha = 0.16f),
-                    Color.White.copy(alpha = 0.04f)
-                )
-            }
-        )
+    val solidRim = if (highlighted) {
+        MaterialTheme.colorScheme.primary.copy(alpha = if (dark) 0.46f else 0.36f)
     } else {
-        Brush.verticalGradient(
-            colors = if (highlighted) {
-                listOf(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
-                    MaterialTheme.colorScheme.outline
-                )
+        if (dark) Color.White.copy(alpha = 0.12f) else MaterialTheme.colorScheme.outlineVariant
+    }
+
+    val baseModifier = modifier
+        .let { m ->
+            if (!performanceMode && scale != 1f) {
+                m.graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
             } else {
-                listOf(
-                    Color.White.copy(alpha = 0.95f),
-                    MaterialTheme.colorScheme.outlineVariant
+                m
+            }
+        }
+        .let { m ->
+            if (performanceMode) {
+                m
+            } else {
+                m.shadow(
+                    elevation = if (dark) 10.dp else 4.dp,
+                    shape = shape,
+                    ambientColor = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.3f),
+                    spotColor = Color.Black.copy(alpha = 0.35f)
                 )
             }
-        )
+        }
+        .clip(shape)
+
+    val styledModifier = if (performanceMode) {
+        baseModifier
+            .background(solidFill, shape)
+            .border(0.8.dp, solidRim, shape)
+    } else {
+        val fillBrush = if (dark) {
+            val base = if (highlighted) {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
+            Brush.verticalGradient(
+                colors = listOf(
+                    base.copy(alpha = if (highlighted) 0.82f else 0.66f),
+                    MaterialTheme.colorScheme.surface.copy(alpha = if (highlighted) 0.74f else 0.58f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (highlighted) 0.96f else 0.86f),
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (highlighted) 0.45f else 0.28f)
+                )
+            )
+        }
+
+        val rimBrush = if (dark) {
+            Brush.verticalGradient(
+                colors = if (highlighted) {
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                        Color.White.copy(alpha = 0.08f)
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        Color.White.copy(alpha = 0.04f)
+                    )
+                }
+            )
+        } else {
+            Brush.verticalGradient(
+                colors = if (highlighted) {
+                    listOf(
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+                        MaterialTheme.colorScheme.outline
+                    )
+                } else {
+                    listOf(
+                        Color.White.copy(alpha = 0.95f),
+                        MaterialTheme.colorScheme.outlineVariant
+                    )
+                }
+            )
+        }
+        baseModifier
+            .background(fillBrush, shape)
+            .border(0.8.dp, rimBrush, shape)
     }
 
     Column(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .shadow(
-                elevation = if (dark) 10.dp else 4.dp,
-                shape = shape,
-                ambientColor = if (highlighted) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color.Black.copy(alpha = 0.3f),
-                spotColor = Color.Black.copy(alpha = 0.35f)
-            )
-            .clip(shape)
-            .background(fillBrush, shape)
-            .border(0.8.dp, rimBrush, shape)
+        modifier = styledModifier
             .let { base ->
                 if (onClick != null) {
                     base.clickable(
@@ -548,7 +615,7 @@ fun LiquidSearchBar(
             {
                 IconButton(
                     onClick = { onQueryChange("") },
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,

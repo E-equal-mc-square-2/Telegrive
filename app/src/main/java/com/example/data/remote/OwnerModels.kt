@@ -44,7 +44,7 @@ data class ReleaseDoc(
     val apkFileName: String = "",
     val apkSizeBytes: Long = 0L,
     val apkSha256: String = "",
-    val packageName: String = "com.telegrive.mm.app",
+    val packageName: String = "com.kiloodrive.mm.app",
     val signingCertSha256: String = "",
     val mandatoryUpdate: Boolean = false,
     val minimumSupportedVersionCode: Int = 1,
@@ -266,3 +266,74 @@ data class ParsedApkMetadata(
     val versionCode: Int,
     val signingCertSha256: String
 )
+
+@Keep
+@IgnoreExtraProperties
+data class PricingTierFirestoreItem(
+    val id: String = "",
+    val label: String = "",
+    val quotaBytes: Long = 0L,
+    val monthlyPriceMmk: Long = 0L,
+    val yearlyDiscountPercent: Int = 25,
+    val promoLabel: String = "",
+    val promoDiscountPercent: Int = 0,
+    val enabled: Boolean = true
+) {
+    fun toDomain(): com.example.domain.model.PricingTier = com.example.domain.model.PricingTier(
+        id = id,
+        label = label,
+        quotaBytes = quotaBytes,
+        monthlyPriceMmk = monthlyPriceMmk,
+        yearlyDiscountPercent = yearlyDiscountPercent,
+        promoLabel = promoLabel.takeIf { it.isNotBlank() },
+        promoDiscountPercent = promoDiscountPercent,
+        isEnabled = enabled
+    )
+
+    companion object {
+        fun fromDomain(t: com.example.domain.model.PricingTier): PricingTierFirestoreItem =
+            PricingTierFirestoreItem(
+                id = t.id,
+                label = t.label,
+                quotaBytes = t.quotaBytes,
+                monthlyPriceMmk = t.monthlyPriceMmk,
+                yearlyDiscountPercent = t.yearlyDiscountPercent,
+                promoLabel = t.promoLabel.orEmpty(),
+                promoDiscountPercent = t.promoDiscountPercent,
+                enabled = t.isEnabled
+            )
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PricingCatalogDoc(
+    @DocumentId val id: String = "",
+    val catalogVersion: Int = 1,
+    val tiers: List<PricingTierFirestoreItem> = emptyList(),
+    val announcementId: String = "",
+    val announcementTitle: String = "",
+    val announcementMessage: String = "",
+    val announcementBadge: String = "",
+    val effectiveNote: String = "",
+    val changedSummary: String = "",
+    val aiGenerated: Boolean = true,
+    val publishedAtEpochMs: Long = 0L,
+    val updatedByUid: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toAnnouncement(): com.example.domain.model.PriceAnnouncement? {
+        if (announcementTitle.isBlank() || announcementMessage.isBlank()) return null
+        return com.example.domain.model.PriceAnnouncement(
+            id = announcementId.ifBlank { "ann_$publishedAtEpochMs" },
+            title = announcementTitle,
+            message = announcementMessage,
+            highlightBadge = announcementBadge.ifBlank { "Plan Update" },
+            effectiveNote = effectiveNote,
+            changedSummary = changedSummary,
+            aiGenerated = aiGenerated,
+            publishedAtEpochMs = publishedAtEpochMs,
+            publishedByUid = updatedByUid
+        )
+    }
+}

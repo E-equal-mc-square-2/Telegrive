@@ -59,6 +59,38 @@ import com.example.ui.theme.StatusAmber
 import com.example.ui.theme.StatusCoral
 import com.example.ui.theme.StatusEmerald
 import com.example.ui.util.Formatters
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import com.example.data.ai.PricingAiUiState
+import com.example.data.remote.ParsedApkMetadata
+import com.example.domain.model.PriceAnnouncement
+import com.example.domain.model.TelegriveConstants
+import com.example.domain.telegram.TelegramChannelAppUpdate
+import com.example.domain.telegram.TelegramChannelOption
+import com.example.ui.components.LiquidDivider
+import com.example.ui.components.LiquidSectionHeader
+import com.example.ui.components.LiquidSegmentedControl
+import com.example.ui.components.isDarkGlassTheme
 import com.example.ui.viewmodel.OwnerAccessUiState
 import com.example.ui.viewmodel.OwnerViewModel
 import com.google.firebase.auth.FirebaseUser
@@ -76,30 +108,51 @@ private val OWNER_TAB_TITLES = listOf(
 
 @Composable
 fun OwnerControlScreen(
-    firebaseUser: FirebaseUser?,
     ownerRepository: OwnerRepository,
     pricingTiers: List<PricingTier>,
     backendBaseUrl: String,
     onSaveBackendBaseUrl: (String) -> Unit,
-    onGoogleSignIn: () -> Unit,
-    onSignOut: () -> Unit,
-    onSendPasswordReset: (String) -> Unit,
     onCopySensitive: (String, String) -> Unit,
     onNotify: (String) -> Unit,
+    onOpenOfflineKeyStudio: (() -> Unit)? = null,
+    isTelegramOwner: Boolean = false,
+    selectedUpdateChannelId: Long = 0L,
+    availableChannels: List<TelegramChannelOption> = emptyList(),
+    channelUpdates: List<TelegramChannelAppUpdate> = emptyList(),
+    parsedChannelApk: ParsedApkMetadata? = null,
+    channelUploadProgress: Float? = null,
+    isChannelBusy: Boolean = false,
+    onRefreshUpdateChannels: () -> Unit = {},
+    onSelectUpdateChannel: (Long) -> Unit = {},
+    onCreateUpdateChannel: () -> Unit = {},
+    onInspectChannelApkUri: (Uri) -> Unit = {},
+    onClearChannelApk: () -> Unit = {},
+    onPublishChannelApk: (String, String, Boolean, Int, String) -> Unit = { _, _, _, _, _ -> },
+    pricingAiState: PricingAiUiState = PricingAiUiState.Idle,
+    onCalculatePricingWithAi: (String) -> Unit = {},
+    onClearPricingAiProposal: () -> Unit = {},
+    onPublishPricingAndAnnouncement: (List<PricingTier>, PriceAnnouncement) -> Unit = { _, _ -> },
+    hasPrivateSigningKey: Boolean = false,
+    isKeystoreProtected: Boolean = false,
+    ownerPublicKeySpki: String = "",
+    issuedOfflineLicensesCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val uid = firebaseUser?.uid.orEmpty()
-    val email = firebaseUser?.email.orEmpty()
 
+    val hasFirebaseSession = ownerRepository.hasSignedInUser()
     val ownerVm: OwnerViewModel = viewModel(
-        key = "owner_panel_$uid",
+        key = "owner_panel_tg_${TelegriveConstants.OWNER_TELEGRAM_USER_ID}_fb_$hasFirebaseSession",
         factory = viewModelFactory {
             initializer {
                 OwnerViewModel(
                     ownerRepo = ownerRepository,
-                    currentUid = uid,
-                    currentEmail = email
+                    currentUid = if (hasFirebaseSession) {
+                        TelegriveConstants.OWNER_TELEGRAM_USER_ID.toString()
+                    } else {
+                        ""
+                    },
+                    currentEmail = "owner@kiloodrive.mm"
                 )
             }
         }
@@ -130,7 +183,47 @@ fun OwnerControlScreen(
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var bootstrapSecretInput by remember { mutableStateOf("") }
-    var resetEmailInput by remember(email) { mutableStateOf(email) }
+    var showFirebaseOptionalSection by remember { mutableStateOf(!isTelegramOwner) }
+
+    var channelDropdownExpanded by remember { mutableStateOf(false) }
+    var releaseTitleInput by remember(parsedChannelApk) {
+        mutableStateOf(parsedChannelApk?.let { "KilooDrive v${it.versionName}" } ?: "")
+    }
+    var releaseNotesInput by remember { mutableStateOf("") }
+    var releaseTrack by remember { mutableStateOf("production") }
+    var releaseMandatory by remember { mutableStateOf(false) }
+    var releaseMinCode by remember { mutableStateOf("1") }
+
+    val channelApkPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onInspectChannelApkUri(uri)
+        }
+    }
+
+    val effectivePubKey = ownerPublicKeySpki.ifBlank {
+        com.example.security.Ed25519LicenseVerifier.configuredPublicKeyBase64()
+    }
+    val pubKeyFingerprint = remember(effectivePubKey) {
+        com.example.security.Ed25519OfflineKeyIssuer.publicKeyFingerprintSha256(effectivePubKey)
+    }
+    val exportPubKeyLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) {
+            val doc = com.example.security.Ed25519OfflineKeyIssuer.formatPublicKeyExportDocument(effectivePubKey)
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(doc.toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                onNotify("Exported Ed25519 public verification key.")
+            }.onFailure { err ->
+                onNotify("Failed to export public key: ${err.localizedMessage}")
+            }
+        }
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -153,130 +246,396 @@ fun OwnerControlScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = stringResource(R.string.owner_control_center_title),
+                            text = if (isTelegramOwner) "Owner Update & Control" else stringResource(R.string.owner_control_center_title),
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = if (email.isNotBlank()) email else "Protected Admin Session",
+                            text = if (isTelegramOwner) {
+                                "Owner Verified • Telegram ID ${TelegriveConstants.OWNER_TELEGRAM_USER_ID}"
+                            } else {
+                                "Protected Admin Session"
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (isTelegramOwner) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                }
-                if (firebaseUser != null) {
-                    LiquidSecondaryButton(
-                        onClick = onSignOut,
-                        tint = StatusCoral,
-                        modifier = Modifier.testTag("owner_sign_out_button")
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.owner_sign_out))
                     }
                 }
             }
         }
 
-        when (val state = accessState) {
-            is OwnerAccessUiState.SignedOut -> {
-                item {
-                    GlassCard(highlighted = true, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text("Owner Sign-In Required", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Sign in with your authorized Owner Google account. Every action is enforced by Firebase Auth custom claims (owner: true), Firebase App Check, and Firestore security rules.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        LiquidPrimaryButton(
-                            onClick = onGoogleSignIn,
+        if (isTelegramOwner) {
+            item {
+                LiquidSectionHeader(title = "Private Telegram Update Channel")
+                Spacer(Modifier.height(8.dp))
+                val dark = isDarkGlassTheme()
+                val activeChannel = availableChannels.firstOrNull { it.channelId == selectedUpdateChannelId }
+                GlassCard(highlighted = true, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "Publish APK Updates via Telegram",
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Upload new KilooDrive APKs directly to your Private Telegram Update Channel — no GitHub Releases or Firebase Blaze required.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("owner_google_signin_button")
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (dark) MaterialTheme.colorScheme.surface.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.85f))
+                                .border(0.85.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .clickable { channelDropdownExpanded = true }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(stringResource(R.string.owner_google_signin))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeChannel?.title
+                                        ?: if (selectedUpdateChannelId != 0L) "Private Update Channel Selected" else "No Update Channel Selected",
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    text = if (selectedUpdateChannelId != 0L) {
+                                        "Ready • ${channelUpdates.size} published release(s)"
+                                    } else {
+                                        "Tap to choose or create a private channel"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (selectedUpdateChannelId != 0L) StatusEmerald else StatusAmber
+                                )
+                            }
+                            Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Select channel")
                         }
-                        Spacer(Modifier.height(14.dp))
+                        DropdownMenu(
+                            expanded = channelDropdownExpanded,
+                            onDismissRequest = { channelDropdownExpanded = false }
+                        ) {
+                            availableChannels.forEach { ch ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (ch.isUpdateChannel) "${ch.title} (Official)" else ch.title,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    },
+                                    onClick = {
+                                        onSelectUpdateChannel(ch.channelId)
+                                        channelDropdownExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LiquidSecondaryButton(
+                            onClick = onCreateUpdateChannel,
+                            enabled = !isChannelBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Create Channel")
+                        }
+                        LiquidSecondaryButton(
+                            onClick = onRefreshUpdateChannels,
+                            enabled = !isChannelBusy,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Refresh")
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                    Spacer(Modifier.height(12.dp))
+
+                    LiquidSecondaryButton(
+                        onClick = {
+                            channelApkPicker.launch(arrayOf("application/vnd.android.package-archive", "*/*"))
+                        },
+                        enabled = !isChannelBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("owner_channel_pick_apk_button")
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (parsedChannelApk == null) "Select KilooDrive APK (.apk)"
+                            else "Change APK (${parsedChannelApk.fileName})"
+                        )
+                    }
+
+                    if (parsedChannelApk != null) {
+                        Spacer(Modifier.height(10.dp))
+                        LiquidPillBadge(
+                            text = "v${parsedChannelApk.versionName} (Code ${parsedChannelApk.versionCode}) • ${Formatters.formatBytes(parsedChannelApk.sizeBytes)}",
+                            color = StatusEmerald,
+                            icon = Icons.Rounded.CheckCircle
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "SHA-256: ${parsedChannelApk.sha256.take(28)}...",
+                            style = MonoCodeStyle,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LiquidSegmentedControl(
+                            options = listOf("production", "beta"),
+                            selectedOption = releaseTrack,
+                            labelProvider = { if (it == "beta") "Beta Track" else "Production" },
+                            onSelect = { releaseTrack = it }
+                        )
+                        Spacer(Modifier.height(10.dp))
                         LiquidTextField(
-                            value = resetEmailInput,
-                            onValueChange = { resetEmailInput = it },
-                            label = "Account Recovery Email",
+                            value = releaseTitleInput,
+                            onValueChange = { releaseTitleInput = it },
+                            label = "Release Title",
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(Modifier.height(8.dp))
-                        LiquidSecondaryButton(
-                            onClick = { onSendPasswordReset(resetEmailInput) },
-                            enabled = resetEmailInput.isNotBlank(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Rounded.LockReset, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(stringResource(R.string.owner_send_password_reset))
-                        }
-                    }
-                }
-            }
-
-            is OwnerAccessUiState.Verifying -> {
-                item {
-                    GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Text("Verifying Owner custom claims with backend...", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-            }
-
-            is OwnerAccessUiState.Denied -> {
-                item {
-                    GlassCard(highlighted = true, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
-                        Text("Owner Access Denied", style = MaterialTheme.typography.titleLarge, color = StatusCoral)
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = state.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "First-time setup? Enter your OWNER_BOOTSTRAP_SECRET (configured in Firebase Secret Manager) or sign in with your configured OWNER_EMAIL to provision the owner: true custom claim.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(10.dp))
                         LiquidTextField(
-                            value = bootstrapSecretInput,
-                            onValueChange = { bootstrapSecretInput = it },
-                            label = "Owner Bootstrap Secret (First-Time Provisioning)",
-                            visualTransformation = PasswordVisualTransformation(),
+                            value = releaseNotesInput,
+                            onValueChange = { releaseNotesInput = it },
+                            label = "Release Notes",
+                            singleLine = false,
+                            minLines = 2,
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LiquidTextField(
+                            value = releaseMinCode,
+                            onValueChange = { releaseMinCode = it.filter { c -> c.isDigit() } },
+                            label = "Minimum Supported Version Code",
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Mandatory Update", style = MaterialTheme.typography.bodyMedium)
+                            Switch(checked = releaseMandatory, onCheckedChange = { releaseMandatory = it })
+                        }
+                        if (channelUploadProgress != null) {
+                            Spacer(Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { channelUploadProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             LiquidSecondaryButton(
-                                onClick = { ownerVm.verifyOwnerSession() },
-                                enabled = !isBusy,
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Re-Verify") }
+                                onClick = onClearChannelApk,
+                                enabled = !isChannelBusy,
+                                modifier = Modifier.weight(0.8f)
+                            ) {
+                                Text("Clear")
+                            }
                             LiquidPrimaryButton(
-                                onClick = { ownerVm.bootstrapOwner(bootstrapSecretInput) },
-                                enabled = !isBusy,
-                                isLoading = isBusy,
+                                onClick = {
+                                    onPublishChannelApk(
+                                        releaseTitleInput,
+                                        releaseNotesInput,
+                                        releaseMandatory,
+                                        releaseMinCode.toIntOrNull() ?: 1,
+                                        releaseTrack
+                                    )
+                                },
+                                enabled = !isChannelBusy,
+                                isLoading = isChannelBusy,
                                 modifier = Modifier
-                                    .weight(1.2f)
-                                    .testTag("owner_bootstrap_button")
-                            ) { Text("Bootstrap Owner") }
+                                    .weight(1.6f)
+                                    .testTag("owner_channel_publish_button")
+                            ) {
+                                Icon(Icons.Rounded.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Publish to Channel")
+                            }
+                        }
+                    }
+
+                    if (channelUpdates.isNotEmpty()) {
+                        Spacer(Modifier.height(14.dp))
+                        LiquidDivider(insetStart = 0.dp, insetEnd = 0.dp)
+                        Spacer(Modifier.height(10.dp))
+                        Text("Published in Private Channel", style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(6.dp))
+                        channelUpdates.take(5).forEach { rel ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${rel.envelope.releaseName} (Code ${rel.envelope.versionCode})",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = "${Formatters.formatBytes(rel.envelope.apkSizeBytes)} • ${Formatters.formatDateOnly(rel.envelope.publishedAtEpochMs)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                LiquidPillBadge(
+                                    text = if (rel.envelope.mandatoryUpdate) "MANDATORY" else rel.envelope.channel.uppercase(),
+                                    color = if (rel.envelope.mandatoryUpdate) StatusCoral else StatusEmerald
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
 
-            is OwnerAccessUiState.Verified -> {
+        if (onOpenOfflineKeyStudio != null) {
+            item {
+                GlassCard(highlighted = true, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Ed25519 Offline License System", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "PubKey Fingerprint: $pubKeyFingerprint • $issuedOfflineLicensesCount issued",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        LiquidPillBadge(
+                            text = if (hasPrivateSigningKey) {
+                                if (isKeystoreProtected) "KEYSTORE READY" else "KEY READY"
+                            } else {
+                                "KEY REQUIRED"
+                            },
+                            color = if (hasPrivateSigningKey) StatusEmerald else StatusAmber
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Sign canonical KDV1 offline licenses with your hardware-wrapped private key, preview payloads, export .txt keys/public keys, and manage encrypted backups.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        LiquidSecondaryButton(
+                            onClick = {
+                                onCopySensitive("KilooDrive Ed25519 Public Key", effectivePubKey)
+                                onNotify("Copied Ed25519 public key.")
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Copy PubKey")
+                        }
+                        LiquidSecondaryButton(
+                            onClick = { exportPubKeyLauncher.launch("kiloodrive_ed25519_public_key.txt") },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Export PubKey .txt")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    LiquidPrimaryButton(
+                        onClick = onOpenOfflineKeyStudio,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("owner_open_offline_studio_button")
+                    ) {
+                        Text("Open License Generator & Checker")
+                    }
+                }
+            }
+        }
+
+        if (isTelegramOwner) {
+            item {
+                OwnerPricingAiSection(
+                    pricingTiers = pricingTiers,
+                    pricingAiState = pricingAiState,
+                    isBusy = isBusy || isChannelBusy,
+                    onCalculateWithAi = onCalculatePricingWithAi,
+                    onClearProposal = onClearPricingAiProposal,
+                    onPublishPricing = onPublishPricingAndAnnouncement
+                )
+            }
+        }
+
+    val effectiveAccessState = if (isTelegramOwner) {
+        OwnerAccessUiState.Verified(
+            uid = TelegriveConstants.OWNER_TELEGRAM_USER_ID.toString(),
+            email = "owner@telegram.org",
+            expiresAtEpochMs = System.currentTimeMillis() + 86400000L * 365L
+        )
+    } else {
+        accessState
+    }
+
+    when (effectiveAccessState) {
+        is OwnerAccessUiState.SignedOut,
+        is OwnerAccessUiState.Denied -> {
+            val deniedMsg = if (effectiveAccessState is OwnerAccessUiState.Denied) effectiveAccessState.message else "Telegram owner verification required."
+            item {
+                GlassCard(highlighted = true, shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Telegram Owner Verification", style = MaterialTheme.typography.titleLarge, color = StatusCoral)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = deniedMsg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Owner session is authenticated via Telegram ID ${TelegriveConstants.OWNER_TELEGRAM_USER_ID} (@E_equal_mc_squared).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    LiquidPrimaryButton(
+                        onClick = { ownerVm.verifyOwnerSession() },
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth().testTag("owner_reverify_button")
+                    ) { Text("Verify Telegram Owner") }
+                }
+            }
+        }
+
+        is OwnerAccessUiState.Verifying -> {
+            item {
+                GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Verifying Telegram Owner session...", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        }
+
+        is OwnerAccessUiState.Verified -> {
+            val state = effectiveAccessState
                 item {
                     GlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -400,7 +759,7 @@ fun OwnerControlScreen(
             dismissButton = {
                 LiquidSecondaryButton(
                     onClick = {
-                        onCopySensitive("Telegrive License Keys", rawText)
+                        onCopySensitive("KilooDrive License Keys", rawText)
                         onNotify("Copied raw key(s) securely.")
                     }
                 ) {
@@ -415,7 +774,7 @@ fun OwnerControlScreen(
                         val shareIntent = Intent.createChooser(
                             Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, "Telegrive Premium Key(s):\n$rawText")
+                                putExtra(Intent.EXTRA_TEXT, "KilooDrive Premium Key(s):\n$rawText")
                             },
                             "Send License Key"
                         ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }

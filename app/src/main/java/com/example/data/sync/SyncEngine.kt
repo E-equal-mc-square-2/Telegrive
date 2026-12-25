@@ -7,9 +7,12 @@ import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
 import android.provider.DocumentsContract
+import android.util.Log
+import android.webkit.MimeTypeMap
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -22,17 +25,22 @@ import com.example.data.local.CloudFileDao
 import com.example.data.local.PendingOperationDao
 import com.example.data.local.PendingOperationEntity
 import com.example.data.preferences.TelegrivePreferences
+import com.example.data.preview.MediaPreviewManager
 import com.example.data.repository.CloudStorageRepository
 import com.example.data.repository.LicenseRepository
 import com.example.domain.model.RemoteMetadataEnvelope
 import com.example.domain.model.SyncStatus
 import com.example.domain.model.TelegriveConstants
+import com.example.domain.model.TelegramAuthStep
 import com.example.domain.telegram.TelegramGateway
 import com.example.security.PrivateSpaceCrypto
+import com.example.util.SafeFilePaths
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -88,7 +96,7 @@ class SyncEngine(
             return Result.failure(IllegalStateException("Storage channel is not connected yet."))
         }
         if (!isPremiumUnlocked) {
-            return Result.failure(IllegalStateException("Telegrive license is locked. Renew to resume cloud sync."))
+            return Result.failure(IllegalStateException("KilooDrive license is locked. Renew to resume cloud sync."))
         }
 
         val operations = pendingOpDao.getRunnableOperations()
@@ -138,44 +146,85 @@ class SyncEngine(
                         throw IllegalStateException("Local staged file not found")
                     }
 
-                    val uploadFile = if (fileEntity.isEncryptedClientSide) {
-                        val encFile = File(context.cacheDir, "telegrive_enc/${fileEntity.id}.tgenc")
-                        privateCrypto.encryptFile(sourceFile, encFile)
+                    val encTempFile = if (fileEntity.isEncryptedClientSide) {
+                        val encDir = File(context.cacheDir, "telegrive_enc").apply { mkdirs() }
+                        SafeFilePaths.resolveChildFile(encDir, "${fileEntity.id}.tgenc", "${fileEntity.id}.tgenc")
+                    } else {
+                        null
+                    }
+                    val uploadFile = if (encTempFile != null) {
+                        privateCrypto.encryptFile(sourceFile, encTempFile)
                     } else {
                         sourceFile
                     }
 
-                    val envelope = RemoteMetadataEnvelope(
-                        opId = op.id,
-                        entityType = "FILE",
-                        timestampMs = now,
-                        fileId = fileEntity.id,
-                        parentFolderId = fileEntity.folderId,
-                        name = fileEntity.name,
-                        mimeType = fileEntity.mimeType,
-                        sizeBytes = fileEntity.sizeBytes,
-                        createdAtMs = fileEntity.createdAtMs,
-                        modifiedAtMs = fileEntity.modifiedAtMs,
-                        sha256Hash = fileEntity.sha256Hash,
-                        albumName = fileEntity.albumName,
-                        isFavorite = fileEntity.isFavorite,
-                        isTrashed = fileEntity.isTrashed,
-                        isPrivateSpace = fileEntity.isPrivateSpace,
-                        isEncryptedClientSide = fileEntity.isEncryptedClientSide
-                    )
-                    val caption = "${TelegriveConstants.METADATA_MESSAGE_PREFIX}${json.encodeToString(envelope)}"
-                    val result = telegramGateway.uploadFile(
-                        channelId = channelId,
-                        localFile = uploadFile,
-                        fileName = fileEntity.name,
-                        captionMetadata = caption,
-                        onProgress = { pct ->
-                            // Best-effort non-blocking update
+                    val result = try {
+                        val displayName = fileEntity.displayName()
+                        val exportName = fileEntity.exportFileName()
+                        val envelope = RemoteMetadataEnvelope(
+                            opId = op.id,
+                            entityType = "FILE",
+                            timestampMs = now,
+                            fileId = fileEntity.id,
+                            parentFolderId = fileEntity.folderId,
+                            name = displayName,
+                            originalName = displayName,
+                            mimeType = fileEntity.mimeType,
+                            sizeBytes = fileEntity.sizeBytes,
+                            createdAtMs = fileEntity.createdAtMs,
+                            modifiedAtMs = fileEntity.modifiedAtMs,
+                            sha256Hash = fileEntity.sha256Hash,
+                            albumName = fileEntity.albumName,
+                            isFavorite = fileEntity.isFavorite,
+                            isHiddenFromPhotos = fileEntity.isHiddenFromPhotos,
+                            isTrashed = fileEntity.isTrashed,
+                            isPrivateSpace = fileEntity.isPrivateSpace,
+                            isEncryptedClientSide = fileEntity.isEncryptedClientSide,
+                            capturedAtMs = fileEntity.sortTimestampMs(),
+                            addedAtMs = fileEntity.addedAtMs.takeIf { it > 0L } ?: fileEntity.createdAtMs,
+                            uploadedAtMs = now
+                        )
+                        val caption = TelegriveConstants.encodeSafeMetadataCaption(envelope, json)
+                        val thumbForUpload = if (!fileEntity.isEncryptedClientSide) {
+                            val previewMgr = MediaPreviewManager(context)
+                            fileEntity.thumbnailLocalPath?.let(::File)?.takeIf { it.exists() && it.length() > 0L }
+                                ?: previewMgr.generateThumbnailIfSupported(fileEntity, sourceFile)
+                        } else {
+                            null
                         }
-                    ).getOrThrow()
-
-                    if (fileEntity.isEncryptedClientSide) {
-                        runCatching { uploadFile.delete() }
+                        var lastProgressEmitMs = 0L
+                        var lastProgressPct = -1
+                        val progressScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+                        telegramGateway.uploadFile(
+                            channelId = channelId,
+                            localFile = uploadFile,
+                            fileName = exportName,
+                            captionMetadata = caption,
+                            onProgress = { pct ->
+                                val nowMs = System.currentTimeMillis()
+                                val clamped = pct.coerceIn(0, 100)
+                                if (clamped != lastProgressPct && (clamped == 100 || nowMs - lastProgressEmitMs >= PROGRESS_THROTTLE_MS)) {
+                                    lastProgressEmitMs = nowMs
+                                    lastProgressPct = clamped
+                                    progressScope.launch {
+                                        runCatching {
+                                            pendingOpDao.upsert(
+                                                op.copy(
+                                                    status = "RUNNING",
+                                                    progressPercent = clamped,
+                                                    updatedAtMs = nowMs
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            thumbnailFile = thumbForUpload
+                        ).getOrThrow()
+                    } finally {
+                        if (encTempFile != null) {
+                            runCatching { encTempFile.delete() }
+                        }
                     }
 
                     fileDao.upsert(
@@ -183,6 +232,7 @@ class SyncEngine(
                             telegramMessageId = result.telegramMessageId,
                             telegramFileId = result.telegramFileId,
                             telegramRemoteFileId = result.telegramRemoteFileId,
+                            uploadedAtMs = System.currentTimeMillis(),
                             syncState = "SYNCED"
                         )
                     )
@@ -190,16 +240,71 @@ class SyncEngine(
                     true
                 }
                 "METADATA_SYNC" -> {
-                    telegramGateway.sendMetadataEnvelope(channelId, op.payloadJson).getOrThrow()
+                    val env = runCatching {
+                        json.decodeFromString<RemoteMetadataEnvelope>(op.payloadJson)
+                    }.getOrNull()
+                    var handledInPlace = false
+                    if (env?.entityType == "FILE_PATCH" && !env.fileId.isNullOrBlank()) {
+                        val fileEntity = fileDao.getById(env.fileId)
+                        val msgId = fileEntity?.telegramMessageId
+                        // Skip in-place caption edit if multiple DB rows (e.g. copyFile) share this message ID
+                        if (msgId != null && msgId > 0L && fileDao.countByTelegramMessageId(msgId) <= 1) {
+                            val displayName = fileEntity.displayName()
+                            val fullCaptionEnvelope = RemoteMetadataEnvelope(
+                                opId = op.id,
+                                entityType = "FILE",
+                                timestampMs = now,
+                                fileId = fileEntity.id,
+                                parentFolderId = fileEntity.folderId,
+                                name = displayName,
+                                originalName = displayName,
+                                mimeType = fileEntity.mimeType,
+                                sizeBytes = fileEntity.sizeBytes,
+                                createdAtMs = fileEntity.createdAtMs,
+                                modifiedAtMs = fileEntity.modifiedAtMs,
+                                telegramMessageId = msgId,
+                                telegramFileRemoteId = fileEntity.telegramRemoteFileId,
+                                sha256Hash = fileEntity.sha256Hash,
+                                albumName = fileEntity.albumName,
+                                isFavorite = fileEntity.isFavorite,
+                                isHiddenFromPhotos = fileEntity.isHiddenFromPhotos,
+                                isTrashed = fileEntity.isTrashed,
+                                isPrivateSpace = fileEntity.isPrivateSpace,
+                                isEncryptedClientSide = fileEntity.isEncryptedClientSide,
+                                capturedAtMs = fileEntity.sortTimestampMs(),
+                                addedAtMs = fileEntity.addedAtMs.takeIf { it > 0L } ?: fileEntity.createdAtMs,
+                                uploadedAtMs = fileEntity.uploadedAtMs.takeIf { it > 0L }
+                            )
+                            val updatedCaption = TelegriveConstants.encodeSafeMetadataCaption(fullCaptionEnvelope, json)
+                            if (telegramGateway.editFileMetadataCaption(channelId, msgId, updatedCaption).isSuccess) {
+                                fileDao.upsert(fileEntity.copy(syncState = "SYNCED"))
+                                handledInPlace = true
+                            }
+                        }
+                    }
+                    if (!handledInPlace) {
+                        telegramGateway.sendMetadataEnvelope(channelId, op.payloadJson).getOrThrow()
+                        if (env?.entityType == "FILE_PATCH" && !env.fileId.isNullOrBlank()) {
+                            fileDao.getById(env.fileId)?.let { entity ->
+                                fileDao.upsert(entity.copy(syncState = "SYNCED"))
+                            }
+                        }
+                    }
                     pendingOpDao.upsert(op.copy(status = "COMPLETED", progressPercent = 100, updatedAtMs = System.currentTimeMillis()))
                     true
                 }
                 "DELETE_PERMANENT" -> {
                     val env = json.decodeFromString<RemoteMetadataEnvelope>(op.payloadJson)
-                    env.telegramMessageId?.let { msgId ->
-                        telegramGateway.deleteMessagesPermanently(channelId, listOf(msgId)).getOrThrow()
+                    val targetIds = linkedSetOf<Long>()
+                    env.telegramMessageId?.takeIf { it > 0L }?.let { targetIds.add(it) }
+                    env.fileId?.takeIf { it.isNotBlank() }?.let { fid ->
+                        telegramGateway.findAllMessageIdsForFile(channelId, fid).getOrNull()?.forEach { id ->
+                            if (id > 0L) targetIds.add(id)
+                        }
                     }
-                    telegramGateway.sendMetadataEnvelope(channelId, op.payloadJson).getOrThrow()
+                    if (targetIds.isNotEmpty()) {
+                        telegramGateway.deleteMessagesPermanently(channelId, targetIds.toList()).getOrThrow()
+                    }
                     pendingOpDao.upsert(op.copy(status = "COMPLETED", progressPercent = 100, updatedAtMs = System.currentTimeMillis()))
                     true
                 }
@@ -239,7 +344,21 @@ class SyncEngine(
             }
         }
     }
+
+    companion object {
+        const val PROGRESS_THROTTLE_MS = 250L
+    }
 }
+
+data class BackupScanSummary(
+    val queuedCount: Int,
+    val skippedDuplicates: Int,
+    val failedCount: Int,
+    val enabledAlbumCount: Int,
+    val permissionLostCount: Int = 0,
+    val deviceMediaFoundCount: Int = 0,
+    val needsMediaPermission: Boolean = false
+)
 
 class PhotoBackupManager(
     private val context: Context,
@@ -259,9 +378,32 @@ class PhotoBackupManager(
         isCharging: Boolean,
         totalQuotaBytes: Long,
         isPremiumUnlocked: Boolean
-    ): Result<Int> {
+    ): Result<Int> = scanAndQueueEnabledAlbumsDetailed(
+        includeVideos = includeVideos,
+        wifiOnly = wifiOnly,
+        chargingOnly = chargingOnly,
+        isOnWifi = isOnWifi,
+        isCharging = isCharging,
+        totalQuotaBytes = totalQuotaBytes,
+        isPremiumUnlocked = isPremiumUnlocked
+    ).map { it.queuedCount }
+
+    /**
+     * Detailed SAF recursive backup scan supporting nested folders (e.g., DCIM/Camera, DCIM/Screenshots),
+     * MIME-type fallback from file extensions, and isolated per-album error handling.
+     */
+    suspend fun scanAndQueueEnabledAlbumsDetailed(
+        includeVideos: Boolean,
+        wifiOnly: Boolean,
+        chargingOnly: Boolean,
+        isOnWifi: Boolean,
+        isCharging: Boolean,
+        totalQuotaBytes: Long,
+        isPremiumUnlocked: Boolean,
+        scanAllDeviceMedia: Boolean = false
+    ): Result<BackupScanSummary> {
         if (!isPremiumUnlocked) {
-            return Result.failure(IllegalStateException("License locked. Renew Telegrive Premium to resume photo backup."))
+            return Result.failure(IllegalStateException("License locked. Renew KilooDrive Premium to resume auto backup."))
         }
         if (wifiOnly && !isOnWifi) {
             return Result.failure(IllegalStateException("Waiting for Wi-Fi connection (Wi-Fi-only backup enabled)."))
@@ -271,136 +413,341 @@ class PhotoBackupManager(
         }
 
         val albums = backupDao.getEnabledAlbumsSnapshot()
-        if (albums.isEmpty()) return Result.success(0)
-
-        var queuedCount = 0
-        for (album in albums) {
-            val treeUri = Uri.parse(album.treeUri)
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
-                treeUri,
-                DocumentsContract.getTreeDocumentId(treeUri)
-            )
-            val projection = arrayOf(
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_MIME_TYPE,
-                DocumentsContract.Document.COLUMN_SIZE
-            )
-            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                val mimeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                val sizeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
-
-                while (cursor.moveToNext()) {
-                    val docId = cursor.getString(idCol)
-                    val fileName = cursor.getString(nameCol) ?: "media_${System.currentTimeMillis()}"
-                    val mime = cursor.getString(mimeCol) ?: continue
-                    val docSize = cursor.getLong(sizeCol)
-                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
-
-                    val isImage = mime.startsWith("image/")
-                    val isVideo = mime.startsWith("video/")
-                    if (!isImage && !(includeVideos && isVideo)) continue
-
-                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                    val tempFile = File(context.cacheDir, "backup_tmp_${UUID.randomUUID()}_$fileName")
-                    try {
-                        context.contentResolver.openInputStream(docUri)?.use { input ->
-                            tempFile.outputStream().use { out -> input.copyTo(out) }
-                        } ?: continue
-
-                        val hash = privateCrypto.sha256Hex(tempFile)
-                        if (backupDao.hasBackedUpHash(hash)) {
-                            tempFile.delete()
-                            backupDao.insertHistory(
-                                BackupHistoryEntity(
-                                    id = UUID.randomUUID().toString(),
-                                    fileName = fileName,
-                                    albumName = album.displayName,
-                                    sizeBytes = docSize,
-                                    sha256Hash = hash,
-                                    status = "SKIPPED_DUPLICATE",
-                                    timestampMs = System.currentTimeMillis()
-                                )
-                            )
-                            continue
-                        }
-
-                        val quotaCheck = storageRepo.validateUploadSizes(
-                            fileSizes = listOf(tempFile.length()),
-                            totalQuotaBytes = totalQuotaBytes,
-                            isPremiumUnlocked = true
-                        )
-                        if (quotaCheck.isFailure) {
-                            tempFile.delete()
-                            backupDao.insertHistory(
-                                BackupHistoryEntity(
-                                    id = UUID.randomUUID().toString(),
-                                    fileName = fileName,
-                                    albumName = album.displayName,
-                                    sizeBytes = docSize,
-                                    sha256Hash = hash,
-                                    status = "FAILED",
-                                    errorMessage = quotaCheck.exceptionOrNull()?.message,
-                                    timestampMs = System.currentTimeMillis()
-                                )
-                            )
-                            continue
-                        }
-
-                        val stableStage = File(context.filesDir, "telegrive_staging/${UUID.randomUUID()}_$fileName")
-                        stableStage.parentFile?.mkdirs()
-                        tempFile.copyTo(stableStage, overwrite = true)
-                        tempFile.delete()
-
-                        storageRepo.queueLocalFileUpload(
-                            file = stableStage,
-                            mimeType = mime,
-                            folderId = TelegriveConstants.ROOT_FOLDER_ID,
-                            isPrivateSpace = false,
-                            encryptClientSide = false,
-                            requiresWifi = wifiOnly,
-                            albumName = album.displayName
-                        )
-
-                        backupDao.insertHistory(
-                            BackupHistoryEntity(
-                                id = UUID.randomUUID().toString(),
-                                fileName = fileName,
-                                albumName = album.displayName,
-                                sizeBytes = stableStage.length(),
-                                sha256Hash = hash,
-                                status = "BACKED_UP",
-                                timestampMs = System.currentTimeMillis()
-                            )
-                        )
-                        queuedCount++
-                    } catch (t: Throwable) {
-                        tempFile.delete()
-                        backupDao.insertHistory(
-                            BackupHistoryEntity(
-                                id = UUID.randomUUID().toString(),
-                                fileName = fileName,
-                                albumName = album.displayName,
-                                sizeBytes = docSize,
-                                sha256Hash = null,
-                                status = "FAILED",
-                                errorMessage = t.localizedMessage,
-                                timestampMs = System.currentTimeMillis()
-                            )
-                        )
-                    }
-                }
-            }
-            backupDao.upsertAlbum(
-                album.copy(
-                    lastScannedAtMs = System.currentTimeMillis(),
-                    backedUpCount = album.backedUpCount + queuedCount
+        val hasMediaAccess = MediaPermissionHelper.hasAnyMediaAccess(context)
+        val shouldScanMediaStore = scanAllDeviceMedia && hasMediaAccess
+        if (!shouldScanMediaStore && albums.isEmpty()) {
+            return Result.success(
+                BackupScanSummary(
+                    queuedCount = 0,
+                    skippedDuplicates = 0,
+                    failedCount = 0,
+                    enabledAlbumCount = 0,
+                    needsMediaPermission = scanAllDeviceMedia && !hasMediaAccess
                 )
             )
         }
-        return Result.success(queuedCount)
+
+        var totalQueued = 0
+        var totalSkipped = 0
+        var totalFailed = 0
+        var permissionLostCount = 0
+        var deviceMediaFoundCount = 0
+        val stagingDir = File(context.filesDir, "telegrive_staging").apply { mkdirs() }
+
+        // 1. Automatic whole-device MediaStore scan (all existing photos & videos, newest first)
+        if (shouldScanMediaStore) {
+            val mediaItems = DeviceMediaStoreScanner.queryAllMedia(context, includeVideos = includeVideos)
+            deviceMediaFoundCount = mediaItems.size
+            for (item in mediaItems) {
+                val outcome = stageAndQueueMediaUri(
+                    docUri = item.contentUri,
+                    fileName = item.displayName,
+                    resolvedMime = item.mimeType,
+                    reportedSize = item.sizeBytes,
+                    effectiveAlbumName = item.bucketName,
+                    wifiOnly = wifiOnly,
+                    totalQuotaBytes = totalQuotaBytes,
+                    stagingDir = stagingDir
+                )
+                when (outcome) {
+                    MediaQueueOutcome.QUEUED -> totalQueued++
+                    MediaQueueOutcome.DUPLICATE -> totalSkipped++
+                    MediaQueueOutcome.FAILED -> totalFailed++
+                    MediaQueueOutcome.IGNORED -> Unit
+                }
+            }
+        }
+
+        for (album in albums) {
+            var albumQueued = 0
+            val treeUri = runCatching { Uri.parse(album.treeUri) }.getOrNull() ?: continue
+            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            if (rootDocId == null) {
+                totalFailed++
+                continue
+            }
+
+            // BFS traversal so picking DCIM also backs up DCIM/Camera, DCIM/Screenshots, etc.
+            val dirQueue = ArrayDeque<Triple<String, String, Int>>()
+            dirQueue.add(Triple(rootDocId, album.displayName, 0))
+            val visitedDirs = mutableSetOf<String>()
+
+            while (dirQueue.isNotEmpty() && visitedDirs.size < MAX_SCANNED_DIRECTORIES) {
+                val (currentDocId, effectiveAlbumName, depth) = dirQueue.removeFirst()
+                if (!visitedDirs.add(currentDocId)) continue
+
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, currentDocId)
+                val projection = arrayOf(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE
+                )
+
+                val cursor = try {
+                    context.contentResolver.query(childrenUri, projection, null, null, null)
+                } catch (sec: SecurityException) {
+                    Log.w("PhotoBackupManager", "Permission revoked for album ${album.displayName}", sec)
+                    permissionLostCount++
+                    totalFailed++
+                    backupDao.insertHistory(
+                        BackupHistoryEntity(
+                            id = UUID.randomUUID().toString(),
+                            fileName = album.displayName,
+                            albumName = album.displayName,
+                            sizeBytes = 0L,
+                            sha256Hash = null,
+                            status = "FAILED",
+                            errorMessage = "Folder access permission was revoked. Re-add this album.",
+                            timestampMs = System.currentTimeMillis()
+                        )
+                    )
+                    break
+                } catch (t: Throwable) {
+                    Log.w("PhotoBackupManager", "Failed querying album ${album.displayName}", t)
+                    totalFailed++
+                    continue
+                }
+
+                cursor?.use { c ->
+                    val idCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val sizeCol = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    if (idCol < 0 || nameCol < 0 || mimeCol < 0) return@use
+
+                    while (c.moveToNext()) {
+                        val docId = c.getString(idCol) ?: continue
+                        val fileName = c.getString(nameCol)?.takeIf { it.isNotBlank() }
+                            ?: "media_${System.currentTimeMillis()}"
+                        val reportedMime = c.getString(mimeCol) ?: ""
+                        val docSize = if (sizeCol >= 0 && !c.isNull(sizeCol)) c.getLong(sizeCol) else 0L
+
+                        if (reportedMime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                            if (depth < MAX_SCAN_DEPTH && !fileName.startsWith(".")) {
+                                dirQueue.add(Triple(docId, fileName, depth + 1))
+                            }
+                            continue
+                        }
+
+                        val resolvedMime = resolveMediaMimeType(fileName, reportedMime) ?: continue
+                        val isImage = resolvedMime.startsWith("image/")
+                        val isVideo = resolvedMime.startsWith("video/")
+                        if (!isImage && !(includeVideos && isVideo)) continue
+
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        when (
+                            stageAndQueueMediaUri(
+                                docUri = docUri,
+                                fileName = fileName,
+                                resolvedMime = resolvedMime,
+                                reportedSize = docSize,
+                                effectiveAlbumName = effectiveAlbumName,
+                                wifiOnly = wifiOnly,
+                                totalQuotaBytes = totalQuotaBytes,
+                                stagingDir = stagingDir
+                            )
+                        ) {
+                            MediaQueueOutcome.QUEUED -> {
+                                albumQueued++
+                                totalQueued++
+                            }
+                            MediaQueueOutcome.DUPLICATE -> totalSkipped++
+                            MediaQueueOutcome.FAILED -> totalFailed++
+                            MediaQueueOutcome.IGNORED -> Unit
+                        }
+                    }
+                }
+            }
+
+            backupDao.upsertAlbum(
+                album.copy(
+                    lastScannedAtMs = System.currentTimeMillis(),
+                    backedUpCount = album.backedUpCount + albumQueued
+                )
+            )
+        }
+        return Result.success(
+            BackupScanSummary(
+                queuedCount = totalQueued,
+                skippedDuplicates = totalSkipped,
+                failedCount = totalFailed,
+                enabledAlbumCount = albums.size,
+                permissionLostCount = permissionLostCount,
+                deviceMediaFoundCount = deviceMediaFoundCount,
+                needsMediaPermission = scanAllDeviceMedia && !hasMediaAccess
+            )
+        )
+    }
+
+    private enum class MediaQueueOutcome {
+        QUEUED, DUPLICATE, FAILED, IGNORED
+    }
+
+    private suspend fun stageAndQueueMediaUri(
+        docUri: Uri,
+        fileName: String,
+        resolvedMime: String,
+        reportedSize: Long,
+        effectiveAlbumName: String,
+        wifiOnly: Boolean,
+        totalQuotaBytes: Long,
+        stagingDir: File
+    ): MediaQueueOutcome {
+        val tempFile = SafeFilePaths.resolveChildFile(
+            context.cacheDir,
+            "backup_tmp_${UUID.randomUUID()}_$fileName",
+            "backup_tmp_${UUID.randomUUID()}"
+        )
+        return try {
+            context.contentResolver.openInputStream(docUri)?.use { input ->
+                tempFile.outputStream().use { out -> input.copyTo(out) }
+            } ?: return MediaQueueOutcome.IGNORED
+
+            val tempLength = tempFile.length()
+            if (tempLength == 0L) {
+                tempFile.delete()
+                return MediaQueueOutcome.IGNORED
+            }
+
+            val hash = privateCrypto.sha256Hex(tempFile)
+            if (backupDao.hasBackedUpHash(hash)) {
+                tempFile.delete()
+                backupDao.insertHistory(
+                    BackupHistoryEntity(
+                        id = UUID.randomUUID().toString(),
+                        fileName = fileName,
+                        albumName = effectiveAlbumName,
+                        sizeBytes = tempLength.takeIf { it > 0L } ?: reportedSize,
+                        sha256Hash = hash,
+                        status = "SKIPPED_DUPLICATE",
+                        timestampMs = System.currentTimeMillis()
+                    )
+                )
+                return MediaQueueOutcome.DUPLICATE
+            }
+
+            val quotaCheck = storageRepo.validateUploadSizes(
+                fileSizes = listOf(tempLength),
+                totalQuotaBytes = totalQuotaBytes,
+                isPremiumUnlocked = true
+            )
+            if (quotaCheck.isFailure) {
+                tempFile.delete()
+                backupDao.insertHistory(
+                    BackupHistoryEntity(
+                        id = UUID.randomUUID().toString(),
+                        fileName = fileName,
+                        albumName = effectiveAlbumName,
+                        sizeBytes = reportedSize,
+                        sha256Hash = hash,
+                        status = "FAILED",
+                        errorMessage = quotaCheck.exceptionOrNull()?.message,
+                        timestampMs = System.currentTimeMillis()
+                    )
+                )
+                return MediaQueueOutcome.FAILED
+            }
+
+            val stableStage = SafeFilePaths.resolveChildFile(
+                stagingDir,
+                "${UUID.randomUUID()}_$fileName",
+                "backup_${UUID.randomUUID()}"
+            )
+            if (!tempFile.renameTo(stableStage)) {
+                tempFile.copyTo(stableStage, overwrite = true)
+                tempFile.delete()
+            }
+
+            storageRepo.queueLocalFileUpload(
+                file = stableStage,
+                mimeType = resolvedMime,
+                folderId = TelegriveConstants.ROOT_FOLDER_ID,
+                isPrivateSpace = false,
+                encryptClientSide = false,
+                requiresWifi = wifiOnly,
+                albumName = effectiveAlbumName,
+                originalName = fileName
+            )
+
+            backupDao.insertHistory(
+                BackupHistoryEntity(
+                    id = UUID.randomUUID().toString(),
+                    fileName = fileName,
+                    albumName = effectiveAlbumName,
+                    sizeBytes = stableStage.length(),
+                    sha256Hash = hash,
+                    status = "BACKED_UP",
+                    timestampMs = System.currentTimeMillis()
+                )
+            )
+            MediaQueueOutcome.QUEUED
+        } catch (t: Throwable) {
+            tempFile.delete()
+            backupDao.insertHistory(
+                BackupHistoryEntity(
+                    id = UUID.randomUUID().toString(),
+                    fileName = fileName,
+                    albumName = effectiveAlbumName,
+                    sizeBytes = reportedSize,
+                    sha256Hash = null,
+                    status = "FAILED",
+                    errorMessage = t.localizedMessage,
+                    timestampMs = System.currentTimeMillis()
+                )
+            )
+            MediaQueueOutcome.FAILED
+        }
+    }
+
+    companion object {
+        private const val MAX_SCAN_DEPTH = 6
+        private const val MAX_SCANNED_DIRECTORIES = 200
+
+        private val IMAGE_EXTENSION_MIMES = mapOf(
+            "jpg" to "image/jpeg",
+            "jpeg" to "image/jpeg",
+            "png" to "image/png",
+            "webp" to "image/webp",
+            "gif" to "image/gif",
+            "heic" to "image/heic",
+            "heif" to "image/heif",
+            "avif" to "image/avif",
+            "bmp" to "image/bmp",
+            "dng" to "image/x-adobe-dng"
+        )
+
+        private val VIDEO_EXTENSION_MIMES = mapOf(
+            "mp4" to "video/mp4",
+            "mov" to "video/quicktime",
+            "mkv" to "video/x-matroska",
+            "webm" to "video/webm",
+            "3gp" to "video/3gpp",
+            "m4v" to "video/mp4",
+            "avi" to "video/x-msvideo"
+        )
+
+        fun resolveMediaMimeType(fileName: String, reportedMime: String): String? {
+            val cleanReported = reportedMime.trim().lowercase()
+            if (cleanReported.startsWith("image/") || cleanReported.startsWith("video/")) {
+                return cleanReported
+            }
+            val ext = fileName.substringAfterLast('.', "").trim().lowercase()
+            if (ext.isEmpty()) return null
+            IMAGE_EXTENSION_MIMES[ext]?.let { return it }
+            VIDEO_EXTENSION_MIMES[ext]?.let { return it }
+            val mapped = runCatching {
+                MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            }.getOrNull()?.lowercase()
+            return mapped?.takeIf { it.startsWith("image/") || it.startsWith("video/") }
+        }
+
+        fun formatAlbumDisplayName(treeUri: Uri, fallback: String): String {
+            val segment = treeUri.lastPathSegment?.substringAfterLast(':')?.trim().orEmpty()
+            if (segment.isBlank()) return fallback.ifBlank { "Selected Album" }
+            val clean = segment.trimEnd('/').substringAfterLast('/')
+            return clean.ifBlank { segment }
+        }
     }
 }
 
@@ -421,15 +768,31 @@ class TelegriveSyncWorker(
         }
 
         if (prefs.autoBackupEnabled) {
-            app.photoBackupManager.scanAndQueueEnabledAlbums(
+            val scanRes = app.photoBackupManager.scanAndQueueEnabledAlbumsDetailed(
                 includeVideos = prefs.backupVideos,
                 wifiOnly = prefs.wifiOnlyBackup,
                 chargingOnly = prefs.chargingOnlyBackup,
                 isOnWifi = app.syncEngine.isOnUnmeteredWifi(),
                 isCharging = app.syncEngine.isCharging(),
                 totalQuotaBytes = evaluation.certificate?.payload?.quotaBytes ?: (10L * 1024L * 1024L * 1024L),
-                isPremiumUnlocked = evaluation.isPremiumUnlocked
+                isPremiumUnlocked = evaluation.isPremiumUnlocked,
+                scanAllDeviceMedia = prefs.autoBackupAllDeviceMedia
             )
+            if (scanRes.isSuccess) {
+                app.preferences.setLastBackupRunMs(System.currentTimeMillis())
+            }
+        }
+
+        if (app.telegramGateway.authStep.value !is TelegramAuthStep.Ready) {
+            app.telegramGateway.start()
+            val ready = withTimeoutOrNull(15_000L) {
+                app.telegramGateway.authStep.first {
+                    it is TelegramAuthStep.Ready || it is TelegramAuthStep.WaitPhoneOrQr || it is TelegramAuthStep.Error
+                }
+            }
+            if (ready !is TelegramAuthStep.Ready) {
+                return Result.retry()
+            }
         }
 
         app.syncEngine.processQueue(
@@ -450,7 +813,7 @@ class TelegriveSyncWorker(
                 .setRequiresCharging(chargingOnly)
                 .build()
 
-            val req = PeriodicWorkRequestBuilder<TelegriveSyncWorker>(30, TimeUnit.MINUTES)
+            val req = PeriodicWorkRequestBuilder<TelegriveSyncWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .build()
 
@@ -461,6 +824,10 @@ class TelegriveSyncWorker(
             )
         }
 
+        fun cancelPeriodic(context: Context) {
+            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_PERIODIC_WORK)
+        }
+
         fun triggerImmediate(context: Context) {
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -468,7 +835,11 @@ class TelegriveSyncWorker(
             val req = OneTimeWorkRequestBuilder<TelegriveSyncWorker>()
                 .setConstraints(constraints)
                 .build()
-            WorkManager.getInstance(context).enqueue(req)
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                UNIQUE_IMMEDIATE_WORK,
+                ExistingWorkPolicy.REPLACE,
+                req
+            )
         }
     }
 }

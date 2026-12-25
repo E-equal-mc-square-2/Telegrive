@@ -22,6 +22,8 @@ permissions:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    env:
+      ORG_GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3g"
 
     steps:
       - name: Checkout Code
@@ -107,6 +109,9 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          LICENSE_SIGNING_KEY: ${{ secrets.LICENSE_SIGNING_KEY }}
         run: |
           ./gradlew :app:assembleRelease \
             -PtelegriveVersionCode="${{ steps.version.outputs.version_code }}" \
@@ -143,8 +148,8 @@ jobs:
           if [ -n "$AAPT2" ]; then
             BADGING=$("$AAPT2" dump badging "$APK_PATH" | head -n 1)
             echo "APK badging: $BADGING"
-            if [[ "$BADGING" != *"name='com.telegrive.mm.app'"* ]]; then
-              echo "::error::APK package ID mismatch! Expected com.telegrive.mm.app"
+            if [[ "$BADGING" != *"name='com.kiloodrive.mm.app'"* ]]; then
+              echo "::error::APK package ID mismatch! Expected com.kiloodrive.mm.app"
               exit 1
             fi
           fi
@@ -168,13 +173,19 @@ jobs:
           cat << EOF > latest.json
           {
             "version": "$VERSION_NAME",
+            "versionName": "$VERSION_NAME",
             "versionCode": $VERSION_CODE,
-            "releaseName": "Telegrive $TAG_NAME",
-            "releaseNotes": "Automated GitHub Release for Telegrive $TAG_NAME",
+            "releaseName": "KilooDrive $TAG_NAME",
+            "releaseNotes": "Automated GitHub Release for KilooDrive $TAG_NAME",
+            "changelog": "Automated GitHub Release for KilooDrive $TAG_NAME",
             "downloadUrl": "https://github.com/E-equal-mc-square-2/Telegrive/releases/download/$TAG_NAME/$RENAMED_APK",
+            "apkUrl": "https://github.com/E-equal-mc-square-2/Telegrive/releases/download/$TAG_NAME/$RENAMED_APK",
             "sha256": "$SHA256",
+            "mandatory": $MANDATORY,
             "mandatoryUpdate": $MANDATORY,
+            "minSupportedVersion": 1,
             "minimumSupportedVersionCode": 1,
+            "channel": "STABLE",
             "publishedAt": "$PUBLISHED_AT"
           }
           EOF

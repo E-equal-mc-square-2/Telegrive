@@ -16,6 +16,14 @@
 local.properties
 .env
 debug.keystore
+*.keystore
+*.jks
+keystore.properties
+*.pem
+*.key
+*license-keys*
+*ed25519*
+.env.local
 .android-preview/
 *-debug.log
 firebase-debug.log

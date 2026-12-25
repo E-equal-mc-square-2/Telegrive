@@ -1,6 +1,7 @@
 package com.example.data.update
 
 import android.app.PendingIntent
+import android.app.admin.DevicePolicyManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -81,20 +82,56 @@ class ApkInstaller(private val context: Context) {
         }
     }
 
+    /**
+     * Future-proof seam for Device Owner / managed-device silent self-update.
+     * Normal sideloaded installs always fall back to user-confirmed PackageInstaller sessions.
+     */
+    fun isDeviceOwnerSilentInstallCapable(): Boolean {
+        val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager
+            ?: return false
+        return runCatching { dpm.isDeviceOwnerApp(context.packageName) }.getOrDefault(false)
+    }
+
+    /**
+     * Keeps a copy of the currently installed APK for emergency manual rollback / recovery
+     * if a newly installed version crashes on first launch.
+     */
+    fun archiveInstalledApkForRollback(currentVersionName: String, currentVersionCode: Int): File? {
+        return runCatching {
+            val sourceDir = context.applicationInfo.sourceDir?.takeIf { it.isNotBlank() } ?: return@runCatching null
+            val sourceApk = File(sourceDir)
+            if (!sourceApk.exists() || sourceApk.length() <= 0L) return@runCatching null
+            val rollbackDir = File(context.filesDir, "kiloodrive_rollback").apply { mkdirs() }
+            rollbackDir.listFiles()?.forEach { runCatching { it.delete() } }
+            val dest = File(rollbackDir, "KilooDrive_prev_v${currentVersionName}_${currentVersionCode}.apk")
+            sourceApk.copyTo(dest, overwrite = true)
+            dest
+        }.getOrNull()
+    }
+
+    fun getRollbackApk(): File? {
+        val rollbackDir = File(context.filesDir, "kiloodrive_rollback")
+        return rollbackDir.listFiles()?.firstOrNull { it.extension.equals("apk", ignoreCase = true) && it.length() > 0L }
+    }
+
     fun startInstallation(apkFile: File): Result<Unit> = runCatching {
         if (!apkFile.exists() || apkFile.length() <= 0L) {
             error("Cannot install update: APK file does not exist.")
         }
 
-        if (!canInstallPackages()) {
+        val canSilentInstall = isDeviceOwnerSilentInstallCapable()
+        if (!canSilentInstall && !canInstallPackages()) {
             promptInstallPermission().getOrThrow()
-            error("Installation permission required. Allow 'Install unknown apps' for Telegrive and tap Install again.")
+            error("Installation permission required. Allow 'Install unknown apps' for KilooDrive and tap Install again.")
         }
 
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(apkFile.length())
+            if (canSilentInstall && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
         }
 
         val sessionId = packageInstaller.createSession(params)

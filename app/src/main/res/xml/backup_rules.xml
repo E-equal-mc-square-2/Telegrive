@@ -6,8 +6,8 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <exclude domain="sharedpref" path="telegrive_secure_vault.xml" />
+    <exclude domain="sharedpref" path="telegrive_private_vault_prefs.xml" />
+    <exclude domain="file" path="tdlib_db" />
+    <exclude domain="file" path="tdlib_files" />
 </full-backup-content>

@@ -80,11 +80,16 @@ class BackendFunctionsClient(
 
             val appCheckToken = fetchAppCheckTokenSafe(auth)
 
+            val url = "$base/$functionName".toHttpUrlOrNull()
+                ?: return@withContext Result.failure(
+                    BackendApiException(400, "INVALID_ARGUMENT", "Invalid backend URL: $base")
+                )
+
             val envelope = buildJsonObject {
                 put("data", payload)
             }
             val requestBuilder = Request.Builder()
-                .url("$base/$functionName")
+                .url(url)
                 .post(json.encodeToString(envelope).toRequestBody(JSON_MEDIA_TYPE))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
@@ -179,9 +184,13 @@ class BackendFunctionsClient(
                     BackendApiException(503, "UNAVAILABLE", "Backend Cloud Functions URL is not configured.")
                 )
             }
+            val url = "$base/$endpointName".toHttpUrlOrNull()
+                ?: return@withContext Result.failure(
+                    BackendApiException(400, "INVALID_ARGUMENT", "Invalid backend URL: $base")
+                )
             val appCheckToken = fetchAppCheckTokenSafe(auth)
             val req = Request.Builder()
-                .url("$base/$endpointName")
+                .url(url)
                 .post(json.encodeToString(payload).toRequestBody(JSON_MEDIA_TYPE))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")

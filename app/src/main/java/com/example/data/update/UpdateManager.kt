@@ -1,9 +1,12 @@
 package com.example.data.update
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import com.example.data.preferences.TelegrivePreferences
 import com.example.data.remote.BackendFunctionsClient
+import com.example.domain.telegram.TelegramGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,13 +16,29 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class UpdateManager(
     private val context: Context,
     private val preferences: TelegrivePreferences,
     private val backendClient: BackendFunctionsClient? = null,
-    private val releaseRepo: FirebaseUpdateRepository = FirebaseUpdateRepository(backendClient),
+    private val telegramGateway: TelegramGateway? = null,
+    private val releaseRepo: FirebaseUpdateRepository = FirebaseUpdateRepository(
+        backendClient = backendClient,
+        telegramGateway = telegramGateway,
+        updateChannelIdProvider = { preferences.state.first().updateChannelId },
+        customManifestUrlProvider = { channel ->
+            val p = preferences.state.first()
+            if (channel == "BETA") p.updateManifestUrlBeta.ifBlank { p.updateManifestUrlStable }
+            else p.updateManifestUrlStable
+        },
+        appVersionNameProvider = {
+            runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
+            }.getOrDefault("1.0.0")
+        }
+    ),
     private val verifier: ApkChecksumVerifier = ApkChecksumVerifier(context),
     private val downloader: ApkDownloader = ApkDownloader(
         context = context,
@@ -37,8 +56,12 @@ class UpdateManager(
     private val _latestMetadata = MutableStateFlow<UpdateMetadata?>(null)
     val latestMetadata: StateFlow<UpdateMetadata?> = _latestMetadata.asStateFlow()
 
+    private val _whatsNewNotes = MutableStateFlow<String?>(null)
+    val whatsNewNotes: StateFlow<String?> = _whatsNewNotes.asStateFlow()
+
     private var downloadJob: Job? = null
     private var stagedApkFile: File? = null
+    private var lastProgressUiEmitMs: Long = 0L
 
     init {
         scope.launch {
@@ -57,6 +80,17 @@ class UpdateManager(
                         }
                     }
                 }
+            }
+        }
+        scope.launch {
+            val prefs = preferences.state.first()
+            if (prefs.lastSeenVersionCode in 1 until currentVersionCode) {
+                val notes = prefs.lastInstalledChangelog.ifBlank {
+                    "KilooDrive updated to v$currentVersionName. All your files, accounts, and settings have been preserved."
+                }
+                _whatsNewNotes.value = notes
+            } else if (prefs.lastSeenVersionCode == 0) {
+                preferences.setLastSeenVersionCode(currentVersionCode)
             }
         }
     }
@@ -83,6 +117,23 @@ class UpdateManager(
         }
     }
 
+    fun dismissWhatsNew() {
+        _whatsNewNotes.value = null
+        scope.launch {
+            preferences.setLastSeenVersionCode(currentVersionCode)
+            preferences.setPendingCrashRollbackVersion("")
+        }
+    }
+
+    fun getRollbackApk(): File? = installer.getRollbackApk()
+
+    fun isOnWifi(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
     fun checkForUpdatesIfDue(minIntervalMs: Long = 6L * 60L * 60L * 1000L) {
         scope.launch {
             val prefsNow = preferences.state.first()
@@ -103,10 +154,11 @@ class UpdateManager(
             _updateState.value = UpdateState.Checking
         }
         scope.launch {
+            val prefs = preferences.state.first()
             val now = System.currentTimeMillis()
             preferences.setLastUpdateCheckEpochMs(now)
 
-            releaseRepo.fetchLatestMetadata().fold(
+            releaseRepo.fetchLatestMetadata(channel = prefs.updateChannel).fold(
                 onSuccess = { metadata ->
                     _latestMetadata.value = metadata
                     val isNewer = metadata.updatesEnabled && metadata.versionCode > currentVersionCode
@@ -138,17 +190,64 @@ class UpdateManager(
         }
     }
 
-    fun startDownload() {
+    fun startDownload(bypassWifiOnly: Boolean = false) {
         val currentMeta = _latestMetadata.value ?: return
         val mandatory = currentMeta.mandatoryUpdate || currentVersionCode < currentMeta.minimumSupportedVersionCode
         val metadata = currentMeta.copy(mandatoryUpdate = mandatory)
         if (downloadJob?.isActive == true) return
 
-        _updateState.value = UpdateState.Downloading(metadata, 0f, 0L, metadata.apkSizeBytes)
-
         downloadJob = scope.launch {
-            val downloadResult = downloader.downloadApk(metadata) { progress, downloaded, total ->
-                _updateState.value = UpdateState.Downloading(metadata, progress, downloaded, total)
+            val prefs = preferences.state.first()
+            if (prefs.wifiOnlyUpdates && !bypassWifiOnly && !isOnWifi()) {
+                _updateState.value = UpdateState.Failed(
+                    errorMessage = "Wi-Fi-only updates is enabled. Connect to Wi-Fi or turn off the Wi-Fi-only toggle in Settings.",
+                    canRetry = true
+                )
+                return@launch
+            }
+
+            _updateState.value = UpdateState.Downloading(metadata, 0f, 0L, metadata.apkSizeBytes, isPaused = false)
+
+            val gw = telegramGateway
+            val downloadResult = if (gw != null &&
+                (metadata.telegramFileId > 0 || metadata.telegramRemoteFileId.isNotBlank())
+            ) {
+                val updatesDir = File(context.cacheDir, "telegrive_updates").apply { mkdirs() }
+                val dest = File(updatesDir, "kiloodrive_v${metadata.versionCode}.apk")
+                val totalSize = metadata.apkSizeBytes.coerceAtLeast(1L)
+                gw.downloadFile(
+                    telegramFileId = metadata.telegramFileId.takeIf { it > 0 },
+                    telegramRemoteFileId = metadata.telegramRemoteFileId.takeIf { it.isNotBlank() },
+                    destinationFile = dest,
+                    onProgress = { pct ->
+                        val nowMs = System.currentTimeMillis()
+                        if (pct >= 100 || nowMs - lastProgressUiEmitMs >= 200L) {
+                            lastProgressUiEmitMs = nowMs
+                            val frac = (pct.coerceIn(0, 100)) / 100f
+                            _updateState.value = UpdateState.Downloading(
+                                metadata = metadata,
+                                progress = frac,
+                                downloadedBytes = (totalSize * frac).toLong(),
+                                totalBytes = metadata.apkSizeBytes,
+                                isPaused = false
+                            )
+                        }
+                    }
+                )
+            } else {
+                downloader.downloadApk(metadata) { progress, downloaded, total ->
+                    val nowMs = System.currentTimeMillis()
+                    if (progress >= 1f || nowMs - lastProgressUiEmitMs >= 200L) {
+                        lastProgressUiEmitMs = nowMs
+                        _updateState.value = UpdateState.Downloading(
+                            metadata = metadata,
+                            progress = progress,
+                            downloadedBytes = downloaded,
+                            totalBytes = total,
+                            isPaused = false
+                        )
+                    }
+                }
             }
 
             downloadResult.fold(
@@ -156,21 +255,33 @@ class UpdateManager(
                     stagedApkFile = apkFile
                     _updateState.value = UpdateState.Verifying
 
-                    val verificationResult = verifier.verifyApk(apkFile, metadata, currentVersionCode)
+                    val verificationResult = withContext(Dispatchers.IO) {
+                        verifier.verifyApk(apkFile, metadata, currentVersionCode)
+                    }
                     verificationResult.fold(
                         onSuccess = {
-                            _updateState.value = UpdateState.ReadyToInstall(metadata, apkFile)
+                            if (!installer.isDeviceOwnerSilentInstallCapable() && !installer.canInstallPackages()) {
+                                _updateState.value = UpdateState.NeedsInstallPermission(metadata, apkFile)
+                            } else {
+                                _updateState.value = UpdateState.ReadyToInstall(metadata, apkFile)
+                            }
                         },
                         onFailure = { vErr ->
-                            apkFile.delete()
+                            runCatching { apkFile.delete() }
+                            stagedApkFile = null
                             _updateState.value = UpdateState.Failed(
-                                errorMessage = "Verification failed: ${vErr.localizedMessage}",
+                                errorMessage = "Verification failed (file deleted): ${vErr.localizedMessage}",
                                 canRetry = true
                             )
                         }
                     )
                 },
                 onFailure = { dErr ->
+                    val currentState = _updateState.value
+                    if (currentState is UpdateState.Downloading && currentState.isPaused) {
+                        // Preserve paused state cleanly so user can tap Resume
+                        return@fold
+                    }
                     _updateState.value = UpdateState.Failed(
                         errorMessage = dErr.localizedMessage ?: "Download failed.",
                         canRetry = true
@@ -178,6 +289,17 @@ class UpdateManager(
                 }
             )
         }
+    }
+
+    fun pauseDownload() {
+        val current = _updateState.value as? UpdateState.Downloading ?: return
+        _updateState.value = current.copy(isPaused = true)
+        downloadJob?.cancel()
+        downloadJob = null
+    }
+
+    fun resumeDownload() {
+        startDownload()
     }
 
     fun cancelDownload() {
@@ -191,24 +313,55 @@ class UpdateManager(
         }
     }
 
+    fun openInstallUnknownAppsSettings() {
+        installer.promptInstallPermission()
+    }
+
+    fun recheckInstallPermission() {
+        val current = _updateState.value
+        if (current is UpdateState.NeedsInstallPermission) {
+            if (installer.isDeviceOwnerSilentInstallCapable() || installer.canInstallPackages()) {
+                _updateState.value = UpdateState.ReadyToInstall(current.metadata, current.apkFile)
+            }
+        }
+    }
+
     fun installUpdate() {
         val file = stagedApkFile
+        val meta = _latestMetadata.value
         if (file == null || !file.exists()) {
             _updateState.value = UpdateState.Failed("Update file not ready for installation.", canRetry = true)
             return
         }
 
-        installer.startInstallation(file).fold(
-            onSuccess = {
-                _updateState.value = UpdateState.InstallationPending
-            },
-            onFailure = { err ->
-                _updateState.value = UpdateState.Failed(
-                    errorMessage = err.localizedMessage ?: "Failed to launch installer.",
-                    canRetry = true
-                )
+        if (!installer.isDeviceOwnerSilentInstallCapable() && !installer.canInstallPackages()) {
+            if (meta != null) {
+                _updateState.value = UpdateState.NeedsInstallPermission(meta, file)
             }
-        )
+            return
+        }
+
+        scope.launch {
+            if (meta != null) {
+                preferences.setLastInstalledChangelog(meta.releaseNotes)
+                preferences.setPendingCrashRollbackVersion(currentVersionName)
+            }
+            val installRes = withContext(Dispatchers.IO) {
+                installer.archiveInstalledApkForRollback(currentVersionName, currentVersionCode)
+                installer.startInstallation(file)
+            }
+            installRes.fold(
+                onSuccess = {
+                    _updateState.value = UpdateState.InstallationPending
+                },
+                onFailure = { err ->
+                    _updateState.value = UpdateState.Failed(
+                        errorMessage = err.localizedMessage ?: "Failed to launch installer.",
+                        canRetry = true
+                    )
+                }
+            )
+        }
     }
 
     fun dismissUpdate() {

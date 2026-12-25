@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -43,10 +44,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.LicenseEvaluation
 import com.example.domain.model.LicensePlanType
 import com.example.domain.model.LicenseStatus
+import com.example.domain.model.PriceAnnouncement
 import com.example.domain.model.PricingTier
 import com.example.domain.model.SignedLicenseCertificate
 import com.example.domain.model.StorageBreakdown
@@ -62,6 +65,7 @@ import com.example.ui.components.LiquidSectionContainer
 import com.example.ui.components.LiquidSectionHeader
 import com.example.ui.components.LiquidSegmentedControl
 import com.example.ui.components.LiquidTextField
+import com.example.ui.components.PriceAnnouncementCard
 import com.example.ui.components.StorageQuotaCard
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.StatusAmber
@@ -80,14 +84,13 @@ fun PremiumScreen(
     onRestoreLicense: (String) -> Unit,
     onImportRevocationList: (String) -> Unit,
     modifier: Modifier = Modifier,
-    firebaseUserEmail: String? = null,
-    onGoogleSignIn: (() -> Unit)? = null,
-    onSyncLicenseStatus: (() -> Unit)? = null
+    latestAnnouncement: PriceAnnouncement? = null
 ) {
     val context = LocalContext.current
     var licenseInput by remember { mutableStateOf("") }
     var revocationInput by remember { mutableStateOf("") }
     var billingCycle by remember { mutableStateOf(LicensePlanType.MONTHLY) }
+    var customMonthsText by remember { mutableStateOf("3") }
     var showRevocationBox by remember { mutableStateOf(false) }
 
     val openOwnerTelegram: () -> Unit = {
@@ -99,7 +102,9 @@ fun PremiumScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("premium_lazy_column"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -130,13 +135,13 @@ fun PremiumScreen(
                     Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Kiddo Forever Free Plan Active",
+                            text = "Free Core Active — Unlimited Telegram Storage",
                             style = MaterialTheme.typography.titleMedium,
                             color = StatusEmerald
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "10 GB free cloud storage is active by default — no key required. Upgrade below with our Forever 30% Off Sale on 50GB+ plans.",
+                            text = "Your Telegram storage — no KilooDrive limit. Download & export are always free. Premium sells optional features only (placeholder prices below).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -145,8 +150,28 @@ fun PremiumScreen(
             }
         }
 
-        // 1. LOCKED / EXPIRED / REVOKED banner card
-        if (evaluation.status == LicenseStatus.EXPIRED || evaluation.status == LicenseStatus.REVOKED) {
+        if (latestAnnouncement != null && latestAnnouncement.title.isNotBlank()) {
+            item {
+                PriceAnnouncementCard(announcement = latestAnnouncement)
+            }
+        }
+
+        // 1. LOCKED / EXPIRED / REVOKED / SIGNATURE / MISMATCH banner card
+        if (evaluation.status == LicenseStatus.EXPIRED ||
+            evaluation.status == LicenseStatus.REVOKED ||
+            evaluation.status == LicenseStatus.INVALID_SIGNATURE ||
+            evaluation.status == LicenseStatus.DEVICE_MISMATCH ||
+            evaluation.status == LicenseStatus.ACCOUNT_MISMATCH ||
+            evaluation.status == LicenseStatus.INVALID
+        ) {
+            val lockedTitle = when (evaluation.status) {
+                LicenseStatus.REVOKED -> "License Revoked (Locked)"
+                LicenseStatus.INVALID_SIGNATURE -> "Invalid Ed25519 Signature"
+                LicenseStatus.DEVICE_MISMATCH -> "Device Binding Mismatch"
+                LicenseStatus.ACCOUNT_MISMATCH -> "Account Binding Mismatch"
+                LicenseStatus.INVALID -> "Invalid License Certificate"
+                else -> "License Expired (Locked)"
+            }
             item {
                 GlassCard(
                     highlighted = true,
@@ -171,14 +196,14 @@ fun PremiumScreen(
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (evaluation.status == LicenseStatus.REVOKED) "License Revoked (Locked)" else "License Expired (Locked)",
+                                text = lockedTitle,
                                 style = MaterialTheme.typography.titleLarge,
                                 color = StatusCoral
                             )
                             Text(
-                                text = "Plan: ${evaluation.certificate?.payload?.planName ?: "—"} • Expired: ${Formatters.formatDateOnly(evaluation.certificate?.payload?.expiresAtEpochMs ?: 0L)}",
+                                text = "Plan: ${evaluation.certificate?.payload?.planName ?: "—"} • Status: ${evaluation.status.badgeLabel}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -186,7 +211,8 @@ fun PremiumScreen(
                     }
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Premium uploads, downloads, and file management are locked. Your local database, metadata, and cloud files remain completely preserved.",
+                        text = evaluation.errorDetail
+                            ?: "Premium uploads, downloads, and file management are locked. Your local database, metadata, and cloud files remain completely preserved.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -219,7 +245,7 @@ fun PremiumScreen(
 
         // 2. Current License Status & Storage Breakdown
         item {
-            LiquidSectionHeader(title = "Telegrive Premium")
+            LiquidSectionHeader(title = "KilooDrive Premium")
             Spacer(Modifier.height(8.dp))
 
             val cert = evaluation.certificate?.payload
@@ -258,21 +284,28 @@ fun PremiumScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                            val statusTone = when (evaluation.status) {
+                                LicenseStatus.ACTIVE -> StatusEmerald
+                                LicenseStatus.EXPIRING_SOON -> StatusAmber
+                                LicenseStatus.EXPIRED,
+                                LicenseStatus.REVOKED,
+                                LicenseStatus.INVALID_SIGNATURE,
+                                LicenseStatus.DEVICE_MISMATCH,
+                                LicenseStatus.ACCOUNT_MISMATCH,
+                                LicenseStatus.INVALID -> StatusCoral
+                                LicenseStatus.UNLICENSED -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                             Text(
-                                text = evaluation.status.label,
+                                text = "${evaluation.status.badgeLabel} • ${evaluation.status.label}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = when (evaluation.status) {
-                                    LicenseStatus.ACTIVE -> StatusEmerald
-                                    LicenseStatus.EXPIRING_SOON -> StatusAmber
-                                    LicenseStatus.EXPIRED, LicenseStatus.REVOKED, LicenseStatus.INVALID -> StatusCoral
-                                    LicenseStatus.UNLICENSED -> MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                color = statusTone,
+                                modifier = Modifier.testTag("premium_license_status_text")
                             )
                         }
                     }
                     user?.let {
                         LiquidPillBadge(
-                            text = "UID ${it.userId}",
+                            text = it.phoneNumber?.takeIf { p -> p.isNotBlank() } ?: "UID ${it.userId}",
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
@@ -309,7 +342,7 @@ fun PremiumScreen(
             StorageQuotaCard(
                 planLabel = evaluation.certificate?.payload?.planName ?: "Capacity Overview",
                 breakdown = storageBreakdown,
-                onUpgradeClick = {}
+                onUpgradeClick = null
             )
         }
 
@@ -352,50 +385,18 @@ fun PremiumScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Enter a backend-issued TG-PREM-... key (requires Google Sign-In) or an offline signed TGV1 certificate. Ed25519 signature verification stays strictly enforced on-device.",
+                    text = "Paste your offline Ed25519 KDV1 license key from ${TelegriveConstants.OWNER_TELEGRAM_HANDLE}. Signature verification, expiration, account binding, and device binding are enforced strictly on-device with zero network calls. Files are never locked behind a subscription.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (onGoogleSignIn != null) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (!firebaseUserEmail.isNullOrBlank()) {
-                                    "Google Account: $firebaseUserEmail"
-                                } else {
-                                    "Google Sign-In required for TG-PREM keys"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (!firebaseUserEmail.isNullOrBlank()) StatusEmerald else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        if (firebaseUserEmail.isNullOrBlank()) {
-                            LiquidSecondaryButton(
-                                onClick = onGoogleSignIn,
-                                modifier = Modifier.testTag("premium_google_signin_button")
-                            ) {
-                                Text("Sign In")
-                            }
-                        } else if (onSyncLicenseStatus != null) {
-                            TextButton(onClick = onSyncLicenseStatus) {
-                                Text("Sync Status")
-                            }
-                        }
-                    }
-                }
+
                 Spacer(Modifier.height(14.dp))
                 LiquidTextField(
                     value = licenseInput,
                     onValueChange = { licenseInput = it },
                     inputTestTag = "license_key_input",
-                    label = "TG-PREM Key, TGV1 Token, or Signed JSON",
-                    placeholder = "TG-PREM-... or TGV1....",
+                    label = "KDV1 Offline License Key",
+                    placeholder = "KDV1.eyJwYXlsb2Fk...",
                     singleLine = false,
                     minLines = 2,
                     maxLines = 4,
@@ -423,7 +424,7 @@ fun PremiumScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Support: ${TelegriveConstants.OWNER_TELEGRAM_HANDLE} • Cryptographic verification stays strictly on-device.",
+                    text = "Security Note: Ed25519 verification runs 100% offline. Because no central server is contacted, offline mode cannot guarantee global cross-device deduplication, remote revocation without importing a signed list, or protection against modified APK binaries.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -462,8 +463,35 @@ fun PremiumScreen(
                 onSelect = { billingCycle = it }
             )
             Spacer(Modifier.height(10.dp))
+            if (billingCycle == LicensePlanType.CUSTOM) {
+                GlassCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                    LiquidTextField(
+                        value = customMonthsText,
+                        onValueChange = { customMonthsText = it.filter { c -> c.isDigit() } },
+                        inputTestTag = "premium_custom_months_input",
+                        label = "Custom Duration (Months)",
+                        placeholder = "3",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        listOf(2, 3, 6, 12, 24).forEach { m ->
+                            LiquidSecondaryButton(
+                                onClick = { customMonthsText = m.toString() },
+                                tint = if (customMonthsText == m.toString()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("${m}M", maxLines = 1)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             LiquidPillBadge(
-                text = "Yearly saves +25% extra on top of Forever 30% Off",
+                text = "Direct Owner DM (${TelegriveConstants.OWNER_TELEGRAM_HANDLE}) • Yearly +25% extra off",
                 color = StatusEmerald,
                 icon = Icons.Rounded.LocalOffer
             )
@@ -471,8 +499,10 @@ fun PremiumScreen(
 
         items(pricingTiers, key = { it.id }) { tier ->
             val cleanPromo = tier.promoLabel?.replace("🔥", "")?.trim()?.takeIf { it.isNotEmpty() }
+            val isPopular = tier.id == "tier_pro_yearly" || tier.id == "tier_pro_monthly"
+            val customMonths = (customMonthsText.toIntOrNull() ?: 3).coerceIn(1, 120)
             GlassCard(
-                highlighted = cleanPromo != null && tier.isEnabled,
+                highlighted = (isPopular || cleanPromo != null) && tier.isEnabled,
                 shape = RoundedCornerShape(22.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -487,13 +517,23 @@ fun PremiumScreen(
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                        if (cleanPromo != null) {
+                        if (isPopular || cleanPromo != null) {
                             Spacer(Modifier.height(6.dp))
-                            LiquidPillBadge(
-                                text = cleanPromo,
-                                color = StatusAmber,
-                                icon = Icons.Rounded.LocalOffer
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (isPopular) {
+                                    LiquidPillBadge(
+                                        text = if (tier.id == "tier_pro_yearly") "Best Value" else "Popular",
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                if (cleanPromo != null) {
+                                    LiquidPillBadge(
+                                        text = cleanPromo,
+                                        color = StatusAmber,
+                                        icon = Icons.Rounded.LocalOffer
+                                    )
+                                }
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         val priceText = when (billingCycle) {
@@ -506,10 +546,9 @@ fun PremiumScreen(
                                 }
                                 "${Formatters.formatMmk(tier.effectiveYearlyPriceMmk())} / year ($bonusLabel)"
                             }
-                            LicensePlanType.CUSTOM -> if (tier.customPriceMmk != null && tier.customDurationDays != null) {
-                                "${Formatters.formatMmk(tier.customPriceMmk)} / ${tier.customDurationDays} days"
-                            } else {
-                                "Custom duration — contact ${TelegriveConstants.OWNER_TELEGRAM_HANDLE}"
+                            LicensePlanType.CUSTOM -> {
+                                val customTotal = com.example.security.Ed25519OfflineKeyIssuer.suggestMmkPrice(tier, customMonths)
+                                "${Formatters.formatMmk(customTotal)} / $customMonths month(s)"
                             }
                         }
                         Text(
@@ -520,29 +559,24 @@ fun PremiumScreen(
                     }
 
                     if (tier.isEnabled && tier.monthlyPriceMmk > 0L) {
-                        val botPlanId = TelegramBotSalesRouter.mapTierToBotPlanId(tier.id, billingCycle)
-                        val canOrder = botPlanId != null
-                        if (canOrder) {
-                            LiquidPrimaryButton(
-                                onClick = {
-                                    val uri = TelegramBotSalesRouter.buildDeepLink(botPlanId!!)
-                                    val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    runCatching { context.startActivity(intent) }
-                                },
-                                modifier = Modifier.testTag("order_button_${tier.id}")
-                            ) {
-                                Text("Order")
-                            }
-                        } else {
-                            LiquidSecondaryButton(
-                                onClick = {},
-                                enabled = false,
-                                modifier = Modifier.testTag("order_button_${tier.id}")
-                            ) {
-                                Text("Unavailable")
-                            }
+                        LiquidPrimaryButton(
+                            onClick = {
+                                val uri = TelegramBotSalesRouter.buildDirectOrderUri(
+                                    tier = tier,
+                                    billingCycle = billingCycle,
+                                    currentUser = user,
+                                    customMonths = if (billingCycle == LicensePlanType.CUSTOM) customMonths else null
+                                )
+                                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                runCatching { context.startActivity(intent) }
+                            },
+                            modifier = Modifier.testTag("order_button_${tier.id}")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Order")
                         }
                     } else if (tier.monthlyPriceMmk == 0L) {
                         LiquidPillBadge(

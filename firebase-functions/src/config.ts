@@ -4,7 +4,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getStorage } from "firebase-admin/storage";
 import { defineSecret } from "firebase-functions/params";
 
-export const APP_PACKAGE_NAME = "com.telegrive.mm.app";
+export const APP_PACKAGE_NAME = "com.kiloodrive.mm.app";
 export const MAX_APK_BYTES = 250 * 1024 * 1024; // 250 MB
 export const MAX_STAGING_BYTES = 300 * 1024 * 1024; // 300 MB staging threshold
 export const FIRESTORE_DATABASE_ID =

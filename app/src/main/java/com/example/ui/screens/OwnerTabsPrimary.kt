@@ -147,7 +147,7 @@ fun OwnerAppUpdatesTab(
 ) {
     var pickedUri by remember { mutableStateOf<Uri?>(null) }
     var releaseName by remember(parsedApk) {
-        mutableStateOf(parsedApk?.let { "Telegrive v${it.versionName}" } ?: "")
+        mutableStateOf(parsedApk?.let { "KilooDrive v${it.versionName}" } ?: "")
     }
     var releaseNotes by remember { mutableStateOf("") }
     var channel by remember { mutableStateOf("production") }
@@ -168,7 +168,7 @@ fun OwnerAppUpdatesTab(
         LiquidSectionHeader(title = "Method A — Upload APK via App")
         GlassCard(shape = RoundedCornerShape(22.dp), modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Max 250 MB • Verified package com.telegrive.mm.app • Stages temporarily in Firebase Storage then moves permanently to your Private Telegram Update Channel.",
+                text = "Max 250 MB • Verified package com.kiloodrive.mm.app • Stages temporarily in Firebase Storage then moves permanently to your Private Telegram Update Channel.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -184,7 +184,7 @@ fun OwnerAppUpdatesTab(
             ) {
                 Icon(Icons.Rounded.UploadFile, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (parsedApk == null) "Select Telegrive APK (.apk)" else "Change APK (${parsedApk.fileName})")
+                Text(if (parsedApk == null) "Select KilooDrive APK (.apk)" else "Change APK (${parsedApk.fileName})")
             }
 
             if (parsedApk != null && pickedUri != null) {
@@ -413,28 +413,18 @@ fun OwnerPremiumKeysTab(
             Spacer(Modifier.height(10.dp))
             Text("Plan Tier: ${selectedTier.label}", style = MaterialTheme.typography.titleSmall)
             Spacer(Modifier.height(6.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                paidTiers.take(4).forEach { tier ->
-                    val shortName = tier.label.substringAfter("(").substringBefore(")")
-                    LiquidSecondaryButton(
-                        onClick = { selectedTier = tier },
-                        tint = if (selectedTier.id == tier.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(shortName, maxLines = 1)
-                    }
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                paidTiers.drop(4).take(4).forEach { tier ->
-                    val shortName = tier.label.substringAfter("(").substringBefore(")")
-                    LiquidSecondaryButton(
-                        onClick = { selectedTier = tier },
-                        tint = if (selectedTier.id == tier.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(shortName, maxLines = 1)
+            paidTiers.chunked(3).forEachIndexed { rowIdx, rowTiers ->
+                if (rowIdx > 0) Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rowTiers.forEach { tier ->
+                        val shortName = tier.label.substringAfter("(").substringBefore(")")
+                        LiquidSecondaryButton(
+                            onClick = { selectedTier = tier },
+                            tint = if (selectedTier.id == tier.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(shortName, maxLines = 1)
+                        }
                     }
                 }
             }

@@ -3,14 +3,15 @@ package com.example
 import android.app.Application
 import com.example.data.local.TelegriveDatabase
 import com.example.data.preferences.TelegrivePreferences
+import com.example.data.preview.MediaPreviewManager
 import com.example.data.remote.BackendFunctionsClient
 import com.example.data.remote.OwnerRepository
-import com.example.data.remote.initializeFirebaseAppCheckSafe
 import com.example.data.repository.CloudStorageRepository
 import com.example.data.repository.LicenseRepository
 import com.example.data.repository.PricingRepository
 import com.example.data.sync.PhotoBackupManager
 import com.example.data.sync.SyncEngine
+import com.example.data.sync.TelegriveSyncWorker
 import com.example.data.telegram.TdLibTelegramGateway
 import com.example.domain.telegram.TelegramGateway
 import com.example.security.PrivateSpaceCrypto
@@ -18,8 +19,12 @@ import com.example.security.SecureVaultStorage
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 
 class TelegriveApplication : Application() {
 
@@ -39,6 +44,8 @@ class TelegriveApplication : Application() {
         private set
     lateinit var cloudStorageRepository: CloudStorageRepository
         private set
+    lateinit var mediaPreviewManager: MediaPreviewManager
+        private set
     lateinit var syncEngine: SyncEngine
         private set
     lateinit var photoBackupManager: PhotoBackupManager
@@ -52,6 +59,16 @@ class TelegriveApplication : Application() {
         private set
     lateinit var ownerRepository: OwnerRepository
         private set
+    lateinit var charlotteDirectManager: com.example.data.charlotte.CharlotteDirectManager
+        private set
+    lateinit var shareLinkManager: com.example.data.share.ShareLinkManager
+        private set
+    lateinit var partFileEngine: com.example.data.parts.PartFileEngine
+        private set
+    lateinit var deVantaAiClient: com.example.data.devanta.DeVantaAiClient
+        private set
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var cachedBackendBaseUrl: String =
@@ -71,15 +88,24 @@ class TelegriveApplication : Application() {
 
         runCatching {
             val app = FirebaseApp.initializeApp(this) ?: FirebaseApp.getInstance()
-            initializeFirebaseAppCheckSafe(this)
             firebaseAuth = FirebaseAuth.getInstance(app)
             val databaseId = getString(R.string.firestore_database_id)
             firestoreDb = FirebaseFirestore.getInstance(app, databaseId)
+        }.onFailure { err ->
+            Log.w("TelegriveApplication", "Firebase initialization skipped or unavailable", err)
         }
 
-        cachedBackendBaseUrl = runCatching {
-            runBlocking { preferences.state.first().backendBaseUrl }
-        }.getOrDefault(cachedBackendBaseUrl)
+        appScope.launch {
+            runCatching { preferences.state.first().backendBaseUrl }
+                .onSuccess { storedUrl ->
+                    if (storedUrl.isNotBlank()) {
+                        cachedBackendBaseUrl = storedUrl.trim().trimEnd('/')
+                    }
+                }
+                .onFailure { err ->
+                    Log.w("TelegriveApplication", "Failed to load cached backend URL", err)
+                }
+        }
 
         backendFunctionsClient = BackendFunctionsClient(
             auth = firebaseAuth,
@@ -93,6 +119,7 @@ class TelegriveApplication : Application() {
             backendClient = backendFunctionsClient
         )
 
+        mediaPreviewManager = MediaPreviewManager(this)
         cloudStorageRepository = CloudStorageRepository(
             context = this,
             folderDao = database.folderDao(),
@@ -100,7 +127,8 @@ class TelegriveApplication : Application() {
             pendingOpDao = database.pendingOpDao(),
             backupDao = database.backupDao(),
             telegramGateway = telegramGateway,
-            privateCrypto = privateSpaceCrypto
+            privateCrypto = privateSpaceCrypto,
+            previewManager = mediaPreviewManager
         )
         syncEngine = SyncEngine(
             context = this,
@@ -115,6 +143,34 @@ class TelegriveApplication : Application() {
             storageRepo = cloudStorageRepository,
             privateCrypto = privateSpaceCrypto
         )
+
+        charlotteDirectManager = com.example.data.charlotte.CharlotteDirectManager(vaultStorage)
+        shareLinkManager = com.example.data.share.ShareLinkManager(database.shareLinkDao())
+
+        appScope.launch {
+            runCatching {
+                cloudStorageRepository.repairLegacyUuidFileNames()
+            }.onFailure { err ->
+                Log.w("TelegriveApplication", "Legacy filename recovery skipped", err)
+            }
+            runCatching {
+                cloudStorageRepository.recomputeCapturedDatesAndResort()
+            }.onFailure { err ->
+                Log.w("TelegriveApplication", "Capture-date re-sort skipped", err)
+            }
+            runCatching {
+                val prefs = preferences.state.first()
+                if (prefs.autoBackupEnabled) {
+                    TelegriveSyncWorker.schedulePeriodic(
+                        context = this@TelegriveApplication,
+                        wifiOnly = prefs.wifiOnlyBackup,
+                        chargingOnly = prefs.chargingOnlyBackup
+                    )
+                }
+            }.onFailure { err ->
+                Log.w("TelegriveApplication", "Failed to schedule periodic auto backup", err)
+            }
+        }
     }
 
     fun updateCachedBackendBaseUrl(url: String) {

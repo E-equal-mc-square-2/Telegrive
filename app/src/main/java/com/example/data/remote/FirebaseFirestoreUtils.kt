@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.util.Log
+import android.content.Intent
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -17,6 +18,8 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -84,22 +87,57 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-fun initializeFirebaseAppCheckSafe(context: Context) {
-    runCatching {
+private const val APP_CHECK_TAG = "AppCheckInit"
+private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
+private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store."
+private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
+private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
+
+fun configureAppCheck(context: Context, intent: Intent?) {
+    try {
         if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context) ?: return
+            FirebaseApp.initializeApp(context)
         }
-        val appCheck = FirebaseAppCheck.getInstance()
-        val providerClassName = if (BuildConfig.DEBUG) {
-            "com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory"
+
+        if (BuildConfig.DEBUG) {
+            val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
+            if (!debugToken.isNullOrEmpty()) {
+                val persistenceKey = FirebaseApp.getInstance().persistenceKey
+                val prefs = context.getSharedPreferences(
+                    "$DEBUG_STORE_PREFIX$persistenceKey",
+                    Context.MODE_PRIVATE
+                )
+                // Synchronous commit required before DebugAppCheckProviderFactory initializes.
+                prefs.edit()
+                    .putString(DEBUG_SECRET_KEY, debugToken)
+                    .commit()
+                Log.d(APP_CHECK_TAG, "App Check debug secret configured successfully.")
+            } else {
+                Log.w(APP_CHECK_TAG, "No debug token found in Intent extra.")
+            }
+
+            FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                DebugAppCheckProviderFactory.getInstance()
+            )
+            Log.d(APP_CHECK_TAG, "DebugAppCheckProviderFactory installed.")
         } else {
-            "com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory"
+            val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
+            if (resId != 0) {
+                val siteKey = context.getString(resId)
+                if (siteKey.isNotBlank()) {
+                    FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
+                        RecaptchaAppCheckProviderFactory.getInstance(siteKey)
+                    )
+                    Log.d(APP_CHECK_TAG, "RecaptchaAppCheckProviderFactory installed.")
+                } else {
+                    Log.e(APP_CHECK_TAG, "recaptcha_site_key resource string is blank.")
+                }
+            } else {
+                Log.e(APP_CHECK_TAG, "recaptcha_site_key string resource not found in package.")
+            }
         }
-        val providerClass = runCatching { Class.forName(providerClassName) }.getOrNull() ?: return
-        val getInstanceMethod = providerClass.getMethod("getInstance")
-        val factory = getInstanceMethod.invoke(null) as? com.google.firebase.appcheck.AppCheckProviderFactory
-            ?: return
-        appCheck.installAppCheckProviderFactory(factory)
+    } catch (e: Exception) {
+        Log.e(APP_CHECK_TAG, "Failed to initialize Firebase App Check", e)
     }
 }
 

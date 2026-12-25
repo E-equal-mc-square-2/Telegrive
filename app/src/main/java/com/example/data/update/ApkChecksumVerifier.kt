@@ -31,12 +31,17 @@ class ApkChecksumVerifier(private val context: Context) {
             error("Downloaded APK file is empty or missing.")
         }
 
-        // 1. Verify SHA-256 if provided in metadata
-        if (metadata.sha256.isNotBlank()) {
-            val calculated = calculateSha256(apkFile)
-            if (!calculated.equals(metadata.sha256.trim(), ignoreCase = true)) {
-                error("SHA-256 checksum mismatch! Expected: ${metadata.sha256}, Actual: $calculated")
-            }
+        // 1. Require and verify SHA-256 checksum strictly before allowing install
+        val expectedSha = metadata.sha256.trim()
+        if (expectedSha.isBlank()) {
+            error("Update rejected: missing SHA-256 checksum in release manifest.")
+        }
+        if (expectedSha.length != 64 || !expectedSha.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            error("Update rejected: invalid SHA-256 checksum format in release manifest.")
+        }
+        val calculated = calculateSha256(apkFile)
+        if (!calculated.equals(expectedSha, ignoreCase = true)) {
+            error("SHA-256 checksum mismatch! Expected: $expectedSha, Actual: $calculated")
         }
 
         // 2. Parse APK package archive info
@@ -52,7 +57,7 @@ class ApkChecksumVerifier(private val context: Context) {
             ?: error("Invalid or corrupted Android package archive (.apk).")
 
         // 3. Verify exact Package Identity
-        val expectedPackage = "com.telegrive.mm.app"
+        val expectedPackage = "com.kiloodrive.mm.app"
         if (archiveInfo.packageName != expectedPackage) {
             error("Package name mismatch! Expected: $expectedPackage, Found: ${archiveInfo.packageName}")
         }

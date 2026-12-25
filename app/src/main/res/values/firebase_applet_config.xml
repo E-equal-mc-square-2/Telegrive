@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
     <string name="firestore_database_id" translatable="false">ai-studio-android-telegriv-84be94b5-0669-49bd-b713-c70cf1db2e26</string>
+    <string name="recaptcha_site_key" translatable="false">6LcHUUkuAAAAAL23nqf9xY_tk4k5PYdDwWUVLfET</string>
 </resources>

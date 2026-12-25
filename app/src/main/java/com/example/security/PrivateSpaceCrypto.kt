@@ -36,6 +36,7 @@ class PrivateSpaceCrypto(private val context: Context) {
         private const val MAGIC_HEADER = "TGENC1"
         private const val GCM_TAG_BITS = 128
         private const val GCM_IV_BYTES = 12
+        private const val MAX_IN_MEMORY_FILE_BYTES = 64L * 1024L * 1024L
     }
 
     private val secureRandom = SecureRandom()
@@ -109,19 +110,33 @@ class PrivateSpaceCrypto(private val context: Context) {
     }
 
     fun encryptFile(source: File, destination: File, key: SecretKey = getOrCreateVaultDataKey()): File {
+        require(source.length() <= MAX_IN_MEMORY_FILE_BYTES) {
+            "File exceeds 64 MB limit for client-side Private Space encryption."
+        }
         val plain = source.readBytes()
-        val encrypted = encryptBytes(plain, key)
-        destination.parentFile?.mkdirs()
-        destination.writeBytes(encrypted)
-        return destination
+        try {
+            val encrypted = encryptBytes(plain, key)
+            destination.parentFile?.mkdirs()
+            destination.writeBytes(encrypted)
+            return destination
+        } finally {
+            plain.fill(0)
+        }
     }
 
     fun decryptFile(source: File, destination: File, key: SecretKey = getOrCreateVaultDataKey()): File {
+        require(source.length() <= MAX_IN_MEMORY_FILE_BYTES + 1024L) {
+            "Encrypted file exceeds supported 64 MB client-side decryption limit."
+        }
         val encrypted = source.readBytes()
         val plain = decryptBytes(encrypted, key)
-        destination.parentFile?.mkdirs()
-        destination.writeBytes(plain)
-        return destination
+        try {
+            destination.parentFile?.mkdirs()
+            destination.writeBytes(plain)
+            return destination
+        } finally {
+            plain.fill(0)
+        }
     }
 
     fun sha256Hex(file: File): String {

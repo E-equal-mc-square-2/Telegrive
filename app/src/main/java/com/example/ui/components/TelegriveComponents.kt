@@ -37,10 +37,13 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -59,6 +62,7 @@ import com.example.R
 import com.example.data.local.CloudFileEntity
 import com.example.data.local.CloudFolderEntity
 import com.example.domain.model.FileCategory
+import com.example.domain.model.PriceAnnouncement
 import com.example.domain.model.StorageBreakdown
 import com.example.domain.model.SyncStatus
 import com.example.ui.theme.StatusAmber
@@ -93,7 +97,7 @@ fun SyncStatusBadge(
 fun StorageQuotaCard(
     planLabel: String,
     breakdown: StorageBreakdown,
-    onUpgradeClick: () -> Unit,
+    onUpgradeClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val animatedFraction by animateFloatAsState(
@@ -102,7 +106,6 @@ fun StorageQuotaCard(
         label = "quota_progress"
     )
     val dark = isDarkGlassTheme()
-    val progressColor = if (breakdown.usageFraction > 0.9f) StatusCoral else MaterialTheme.colorScheme.primary
 
     GlassCard(
         modifier = modifier.fillMaxWidth(),
@@ -127,52 +130,33 @@ fun StorageQuotaCard(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "of ${Formatters.formatBytes(breakdown.totalQuotaBytes)} used",
+                    text = "Your Telegram storage — no KilooDrive limit",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "Available",
+                    text = "Channel Limit",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = Formatters.formatBytes(breakdown.availableBytes),
+                    text = "Unlimited",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.primary
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(8.dp)
-                .clip(CircleShape)
-                .background(
-                    if (dark) Color.White.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant
-                )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(animatedFraction.coerceAtLeast(if (breakdown.usedBytes > 0) 0.02f else 0f))
-                    .height(8.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                progressColor,
-                                MaterialTheme.colorScheme.tertiary
-                            )
-                        )
-                    )
-            )
-        }
+        Text(
+            text = "Telegram's own rules/limits still apply. Files stay in your private channel; download & export are always free.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         Spacer(modifier = Modifier.height(12.dp))
 
@@ -291,6 +275,7 @@ fun CloudFileRowItem(
     onToggleSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestPreview: (CloudFileEntity) -> Unit = {},
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     val bgTint = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.12f) else Color.Transparent
@@ -302,37 +287,39 @@ fun CloudFileRowItem(
             .background(bgTint)
             .testTag("file_item_${file.id}")
             .clickable { if (selectionMode) onToggleSelect() else onClick() }
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
+            .padding(start = 16.dp, end = 8.dp, top = 11.dp, bottom = 11.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
+                .size(48.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(
-                    if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
-                    else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f)
-                )
-                .border(
-                    width = 0.7.dp,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
-                    shape = RoundedCornerShape(12.dp)
-                )
                 .clickable(onClick = onToggleSelect),
             contentAlignment = Alignment.Center
         ) {
             if (isSelected) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Selected",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = "Selected",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             } else {
-                Icon(
-                    imageVector = categoryIcon(file.category),
-                    contentDescription = file.name,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp)
+                CloudFilePreviewThumbnail(
+                    file = file,
+                    modifier = Modifier.size(48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    iconSize = 22.dp,
+                    compact = true,
+                    onRequestPreview = onRequestPreview
                 )
             }
         }
@@ -340,7 +327,7 @@ fun CloudFileRowItem(
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = file.name,
+                    text = file.displayName(),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -401,6 +388,7 @@ fun CloudFileRow(
     onToggleSelect: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestPreview: (CloudFileEntity) -> Unit = {},
     trailingAction: (@Composable () -> Unit)? = null
 ) {
     LiquidSectionContainer(modifier = modifier, highlighted = isSelected) {
@@ -411,6 +399,7 @@ fun CloudFileRow(
             onClick = onClick,
             onToggleSelect = onToggleSelect,
             onToggleFavorite = onToggleFavorite,
+            onRequestPreview = onRequestPreview,
             trailingAction = trailingAction
         )
     }
@@ -470,4 +459,121 @@ fun categoryIcon(categoryName: String) = when (runCatching { FileCategory.valueO
     FileCategory.DOCUMENT -> Icons.Rounded.Description
     FileCategory.ARCHIVE -> Icons.Rounded.Archive
     else -> Icons.Rounded.InsertDriveFile
+}
+
+@Composable
+fun PriceAnnouncementCard(
+    announcement: PriceAnnouncement,
+    modifier: Modifier = Modifier,
+    onDismiss: (() -> Unit)? = null,
+    onViewPlans: (() -> Unit)? = null
+) {
+    GlassCard(
+        highlighted = true,
+        shape = RoundedCornerShape(20.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("price_announcement_card")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                LiquidPillBadge(
+                    text = announcement.highlightBadge.ifBlank { "Plan Update" },
+                    color = StatusAmber,
+                    icon = Icons.Rounded.Campaign
+                )
+                if (announcement.publishedAtEpochMs > 0L) {
+                    Text(
+                        text = Formatters.formatDateOnly(announcement.publishedAtEpochMs),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (onDismiss != null) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("dismiss_announcement_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss announcement",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = announcement.title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = announcement.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        if (announcement.changedSummary.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f))
+                    .border(
+                        0.75.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                        RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = announcement.changedSummary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        if (announcement.effectiveNote.isNotBlank() || onViewPlans != null) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = announcement.effectiveNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = StatusEmerald,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onViewPlans != null) {
+                    TextButton(
+                        onClick = onViewPlans,
+                        modifier = Modifier.testTag("announcement_view_plans_button")
+                    ) {
+                        Text("View Plans")
+                    }
+                }
+            }
+        }
+    }
 }

@@ -21,7 +21,7 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Telegrive"
+rootProject.name = "KilooDrive"
 
 include(":app")
 include(":license-generator")

@@ -24,9 +24,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,7 +60,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +83,7 @@ import com.example.domain.model.SortField
 import com.example.domain.model.SortOption
 import com.example.domain.model.TelegriveConstants
 import com.example.domain.model.ViewLayoutMode
+import com.example.ui.components.CloudFilePreviewThumbnail
 import com.example.ui.components.CloudFileRowItem
 import com.example.ui.components.EmptyCloudState
 import com.example.ui.components.FolderRowCard
@@ -90,7 +97,7 @@ import com.example.ui.components.LiquidSecondaryButton
 import com.example.ui.components.LiquidSectionContainer
 import com.example.ui.components.LiquidSectionHeader
 import com.example.ui.components.LiquidTextField
-import com.example.ui.components.categoryIcon
+import com.example.ui.components.LocalPausePreviewRequests
 import com.example.ui.components.isDarkGlassTheme
 import com.example.ui.theme.StatusCoral
 import com.example.ui.util.Formatters
@@ -121,12 +128,13 @@ fun FilesScreen(
     onMoveSelected: (String) -> Unit,
     onCopySelected: (String) -> Unit,
     onTrashFiles: (List<String>) -> Unit,
+    onRequestPreview: (CloudFileEntity) -> Unit = {},
+    onOpenFileActions: (CloudFileEntity) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentFolder = folders.firstOrNull { it.id == currentFolderId }
-    val isInSubfolder = currentFolderId != TelegriveConstants.ROOT_FOLDER_ID && currentFolder != null
 
-    if (isInSubfolder && currentFolder != null) {
+    if (currentFolder != null && currentFolderId != TelegriveConstants.ROOT_FOLDER_ID) {
         BackHandler {
             onOpenFolder(currentFolder.parentId.ifBlank { TelegriveConstants.ROOT_FOLDER_ID })
         }
@@ -135,7 +143,6 @@ fun FilesScreen(
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showUploadMenu by remember { mutableStateOf(false) }
-    var fileForOptions by remember { mutableStateOf<CloudFileEntity?>(null) }
     var fileToRename by remember { mutableStateOf<CloudFileEntity?>(null) }
     var folderPickerMode by remember { mutableStateOf<String?>(null) }
 
@@ -152,6 +159,9 @@ fun FilesScreen(
             .filter { searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) }
     }
 
+    var pageLimit by remember(currentFolderId, searchQuery, selectedCategory, sortOption) {
+        mutableIntStateOf(120)
+    }
     val visibleFiles = remember(files, currentFolderId, searchQuery, selectedCategory, sortOption) {
         val base = if (searchQuery.isNotBlank() || selectedCategory != null) {
             files
@@ -159,11 +169,12 @@ fun FilesScreen(
             files.filter { it.folderId == currentFolderId }
         }
         val filtered = base.filter { f ->
-            (searchQuery.isBlank() || f.name.contains(searchQuery, ignoreCase = true)) &&
+            (searchQuery.isBlank() || f.displayName().contains(searchQuery, ignoreCase = true)) &&
                 (selectedCategory == null || f.category == selectedCategory.name)
         }
         val comparator = when (sortOption.field) {
-            SortField.NAME -> compareBy<CloudFileEntity> { it.name.lowercase() }
+            SortField.CAPTURED_AT -> compareBy<CloudFileEntity> { it.sortTimestampMs() }
+            SortField.NAME -> compareBy<CloudFileEntity> { it.displayName().lowercase() }
             SortField.SIZE -> compareBy { it.sizeBytes }
             SortField.CREATED_AT -> compareBy { it.createdAtMs }
             SortField.MODIFIED_AT -> compareBy { it.modifiedAtMs }
@@ -175,6 +186,14 @@ fun FilesScreen(
             filtered.sortedWith(comparator.reversed())
         }
     }
+    val pagedFiles = remember(visibleFiles, pageLimit) {
+        if (visibleFiles.size > pageLimit) visibleFiles.take(pageLimit) else visibleFiles
+    }
+    val hasMoreFiles = visibleFiles.size > pagedFiles.size
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val pauseListPreviews by remember { derivedStateOf { listState.isScrollInProgress } }
+    val pauseGridPreviews by remember { derivedStateOf { gridState.isScrollInProgress } }
 
     val dark = isDarkGlassTheme()
 
@@ -288,7 +307,7 @@ fun FilesScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isInSubfolder && currentFolder != null) {
+                    if (currentFolder != null && currentFolderId != TelegriveConstants.ROOT_FOLDER_ID) {
                         IconButton(
                             onClick = {
                                 onOpenFolder(currentFolder.parentId.ifBlank { TelegriveConstants.ROOT_FOLDER_ID })
@@ -315,8 +334,25 @@ fun FilesScreen(
                         }
                         DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                             SortField.entries.forEach { field ->
+                                val label = when (field) {
+                                    SortField.CAPTURED_AT -> "Newest (Capture Date)"
+                                    SortField.CREATED_AT -> "Date Added"
+                                    SortField.MODIFIED_AT -> "Date Modified"
+                                    SortField.NAME -> "Name A–Z"
+                                    SortField.SIZE -> "Size"
+                                    SortField.TYPE -> "Type"
+                                }
+                                val isSelected = sortOption.field == field
                                 DropdownMenuItem(
-                                    text = { Text(field.name.replace('_', ' ')) },
+                                    text = {
+                                        Text(
+                                            text = if (isSelected) {
+                                                "$label (${if (sortOption.direction == SortDirection.DESC) "↓" else "↑"})"
+                                            } else {
+                                                label
+                                            }
+                                        )
+                                    },
                                     onClick = {
                                         onSortChange(field)
                                         showSortMenu = false
@@ -379,107 +415,129 @@ fun FilesScreen(
                     subtitle = "Tap + to upload files, pick photos, or create nested folders."
                 )
             } else if (layoutMode == ViewLayoutMode.GRID) {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 152.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 92.dp)
-                ) {
-                    items(visibleFolders, key = { it.id }) { folder ->
-                        FolderRowCard(folder = folder, onClick = { onOpenFolder(folder.id) })
-                    }
-                    items(visibleFiles, key = { it.id }) { file ->
-                        val selected = selectedFileIds.contains(file.id)
-                        GlassCard(
-                            highlighted = selected,
-                            shape = RoundedCornerShape(20.dp),
-                            onClick = {
-                                if (selectedFileIds.isNotEmpty()) onToggleSelection(file.id) else onOpenFile(file)
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                CompositionLocalProvider(LocalPausePreviewRequests provides pauseGridPreviews) {
+                    LazyVerticalGrid(
+                        state = gridState,
+                        columns = GridCells.Adaptive(minSize = 136.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 92.dp)
+                    ) {
+                        items(visibleFolders, key = { it.id }, contentType = { "folder" }) { folder ->
+                            FolderRowCard(folder = folder, onClick = { onOpenFolder(folder.id) })
+                        }
+                        items(pagedFiles, key = { it.id }, contentType = { "file" }) { file ->
+                            val selected = selectedFileIds.contains(file.id)
+                            GlassCard(
+                                highlighted = selected,
+                                shape = RoundedCornerShape(18.dp),
+                                contentPadding = PaddingValues(8.dp),
+                                onClick = {
+                                    if (selectedFileIds.isNotEmpty()) onToggleSelection(file.id) else onOpenFile(file)
+                                }
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(11.dp))
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = categoryIcon(file.category),
-                                        contentDescription = file.name,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    CloudFilePreviewThumbnail(
+                                        file = file,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(114.dp),
+                                        shape = RoundedCornerShape(13.dp),
+                                        compact = false,
+                                        onRequestPreview = onRequestPreview
                                     )
+                                    IconButton(
+                                        onClick = { onOpenFileActions(file) },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = "More options",
+                                            tint = Color.White
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { fileForOptions = file },
-                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = file.displayName(),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = Formatters.formatBytes(file.sizeBytes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (hasMoreFiles) {
+                            item(key = "load_more_grid") {
+                                LiquidSecondaryButton(
+                                    onClick = { pageLimit += 120 },
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                                    Text("Show more (${visibleFiles.size - pagedFiles.size})")
                                 }
                             }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = file.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = Formatters.formatBytes(file.sizeBytes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                     }
                 }
             } else {
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    contentPadding = PaddingValues(bottom = 92.dp)
-                ) {
-                    if (visibleFolders.isNotEmpty()) {
-                        item {
-                            LiquidSectionHeader(title = "Folders")
-                            Spacer(Modifier.height(6.dp))
-                            LiquidSectionContainer {
-                                visibleFolders.forEachIndexed { index, folder ->
-                                    FolderRowItem(
-                                        folder = folder,
-                                        onClick = { onOpenFolder(folder.id) }
-                                    )
-                                    if (index < visibleFolders.lastIndex) {
-                                        LiquidDivider(insetStart = 72.dp)
-                                    }
-                                }
+                CompositionLocalProvider(LocalPausePreviewRequests provides pauseListPreviews) {
+                    LazyColumn(
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 92.dp)
+                    ) {
+                        if (visibleFolders.isNotEmpty()) {
+                            item(key = "folders_header", contentType = "header") {
+                                LiquidSectionHeader(title = "Folders")
+                            }
+                            itemsIndexed(
+                                items = visibleFolders,
+                                key = { _, folder -> "fld_${folder.id}" },
+                                contentType = { _, _ -> "folder" }
+                            ) { _, folder ->
+                                FolderRowCard(
+                                    folder = folder,
+                                    onClick = { onOpenFolder(folder.id) }
+                                )
                             }
                         }
-                    }
-                    if (visibleFiles.isNotEmpty()) {
-                        item {
+                        if (pagedFiles.isNotEmpty()) {
                             if (visibleFolders.isNotEmpty()) {
-                                LiquidSectionHeader(title = "Files")
-                                Spacer(Modifier.height(6.dp))
+                                item(key = "files_header", contentType = "header") {
+                                    Spacer(Modifier.height(6.dp))
+                                    LiquidSectionHeader(title = "Files (${visibleFiles.size})")
+                                }
                             }
-                            LiquidSectionContainer {
-                                visibleFiles.forEachIndexed { index, file ->
+                            itemsIndexed(
+                                items = pagedFiles,
+                                key = { _, file -> file.id },
+                                contentType = { _, _ -> "file" }
+                            ) { _, file ->
+                                val selected = selectedFileIds.contains(file.id)
+                                GlassCard(
+                                    highlighted = selected,
+                                    shape = RoundedCornerShape(16.dp),
+                                    contentPadding = PaddingValues(0.dp)
+                                ) {
                                     CloudFileRowItem(
                                         file = file,
-                                        isSelected = selectedFileIds.contains(file.id),
+                                        isSelected = selected,
                                         selectionMode = selectedFileIds.isNotEmpty(),
                                         onClick = { onOpenFile(file) },
                                         onToggleSelect = { onToggleSelection(file.id) },
                                         onToggleFavorite = { onToggleFavorite(file.id) },
+                                        onRequestPreview = onRequestPreview,
                                         trailingAction = {
                                             IconButton(
-                                                onClick = { fileForOptions = file },
+                                                onClick = { onOpenFileActions(file) },
                                                 modifier = Modifier.minimumInteractiveComponentSize()
                                             ) {
                                                 Icon(
@@ -490,8 +548,15 @@ fun FilesScreen(
                                             }
                                         }
                                     )
-                                    if (index < visibleFiles.lastIndex) {
-                                        LiquidDivider(insetStart = 74.dp)
+                                }
+                            }
+                            if (hasMoreFiles) {
+                                item(key = "load_more_list", contentType = "footer") {
+                                    LiquidSecondaryButton(
+                                        onClick = { pageLimit += 120 },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Load more files (${visibleFiles.size - pagedFiles.size} remaining)")
                                     }
                                 }
                             }
@@ -529,69 +594,6 @@ fun FilesScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
-        }
-    }
-
-    fileForOptions?.let { target ->
-        LiquidGlassDialog(
-            onDismissRequest = { fileForOptions = null },
-            title = {
-                Text(
-                    text = target.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            confirmButton = {
-                LiquidSecondaryButton(onClick = { fileForOptions = null }) { Text("Close") }
-            }
-        ) {
-            LiquidSectionContainer {
-                DialogActionRow(Icons.Rounded.Info, "Open & Details") {
-                    fileForOptions = null
-                    onOpenFile(target)
-                }
-                LiquidDivider(insetStart = 48.dp)
-                DialogActionRow(Icons.Rounded.Download, "Download Offline") {
-                    fileForOptions = null
-                    onDownloadOffline(target)
-                }
-                LiquidDivider(insetStart = 48.dp)
-                DialogActionRow(Icons.Rounded.Edit, "Rename") {
-                    fileToRename = target
-                    fileForOptions = null
-                }
-                LiquidDivider(insetStart = 48.dp)
-                DialogActionRow(Icons.AutoMirrored.Rounded.DriveFileMove, "Move to Folder") {
-                    onToggleSelection(target.id)
-                    folderPickerMode = "MOVE"
-                    fileForOptions = null
-                }
-                LiquidDivider(insetStart = 48.dp)
-                DialogActionRow(Icons.Rounded.ContentCopy, "Duplicate / Copy") {
-                    onToggleSelection(target.id)
-                    folderPickerMode = "COPY"
-                    fileForOptions = null
-                }
-                LiquidDivider(insetStart = 48.dp)
-                DialogActionRow(
-                    Icons.Rounded.Star,
-                    if (target.isFavorite) "Remove Favorite" else "Add to Favorites"
-                ) {
-                    onToggleFavorite(target.id)
-                    fileForOptions = null
-                }
-                LiquidDivider(insetStart = 48.dp)
-                DialogActionRow(
-                    Icons.Rounded.DeleteOutline,
-                    "Move to Trash",
-                    tint = StatusCoral
-                ) {
-                    onTrashFiles(listOf(target.id))
-                    fileForOptions = null
-                }
-            }
         }
     }
 
@@ -690,35 +692,6 @@ private fun LiquidCategoryPill(
             style = MaterialTheme.typography.labelMedium,
             color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun DialogActionRow(
-    icon: ImageVector,
-    label: String,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (tint == MaterialTheme.colorScheme.onSurface) MaterialTheme.colorScheme.primary else tint,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleSmall,
-            color = tint
         )
     }
 }

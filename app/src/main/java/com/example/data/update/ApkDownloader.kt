@@ -16,7 +16,8 @@ import kotlin.coroutines.coroutineContext
 class ApkDownloader(
     private val context: Context,
     private val verifier: ApkChecksumVerifier,
-    private val ticketResolver: (suspend (UpdateMetadata) -> Result<String>)? = null
+    private val ticketResolver: (suspend (UpdateMetadata) -> Result<String>)? = null,
+    private val allowLoopbackHttpForTests: Boolean = false
 ) {
     companion object {
         const val MAX_APK_BYTES = 262_144_000L // 250 MB hard cap
@@ -36,7 +37,7 @@ class ApkDownloader(
 
             // 1. Check if complete, SHA-256 verified file already exists
             if (destinationFile.exists() && destinationFile.length() > 0L) {
-                if (metadata.sha256.isBlank() ||
+                if (metadata.sha256.isNotBlank() &&
                     verifier.calculateSha256(destinationFile).equals(metadata.sha256, ignoreCase = true)
                 ) {
                     onProgress(1f, destinationFile.length(), destinationFile.length())
@@ -63,7 +64,7 @@ class ApkDownloader(
                 metadata.downloadUrl
             }
             if (resolvedUrl.isBlank()) {
-                error("No download URL available for Telegrive v${metadata.version}.")
+                error("No download URL available for KilooDrive v${metadata.version}.")
             }
 
             // 4. Open HTTP/HTTPS connection with HTTP Range resume header and safe redirect following
@@ -74,11 +75,18 @@ class ApkDownloader(
 
             while (redirectCount < maxRedirects) {
                 val url = URL(currentUrl)
+                val scheme = url.protocol.lowercase()
+                val isLoopbackAllowed = allowLoopbackHttpForTests &&
+                    scheme == "http" &&
+                    (url.host == "127.0.0.1" || url.host.equals("localhost", ignoreCase = true))
+                if (scheme != "https" && !isLoopbackAllowed) {
+                    error("Insecure download URL blocked: only HTTPS update downloads are allowed.")
+                }
                 connection = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 25_000
                     readTimeout = 45_000
                     instanceFollowRedirects = false
-                    setRequestProperty("User-Agent", "Telegrive-Android-AutoUpdater")
+                    setRequestProperty("User-Agent", "KilooDrive-Android/${android.os.Build.VERSION.RELEASE}")
                     setRequestProperty("Accept", "application/octet-stream, application/vnd.android.package-archive")
                     if (existingBytes > 0L) {
                         setRequestProperty("Range", "bytes=$existingBytes-")
@@ -92,7 +100,13 @@ class ApkDownloader(
                 if (code in 300..399) {
                     val location = connection.getHeaderField("Location")
                         ?: error("Redirect without Location header")
-                    currentUrl = location
+                    val resolvedRedirect = URL(url, location)
+                    val redirectScheme = resolvedRedirect.protocol.lowercase()
+                    if (redirectScheme != "https") {
+                        connection.disconnect()
+                        error("Insecure redirect blocked: only HTTPS redirects are allowed.")
+                    }
+                    currentUrl = resolvedRedirect.toString()
                     redirectCount++
                     connection.disconnect()
                     continue
@@ -184,6 +198,9 @@ class ApkDownloader(
                 conn.disconnect()
             }
 
+            if (destinationFile.exists()) {
+                destinationFile.delete()
+            }
             if (!tempFile.renameTo(destinationFile)) {
                 tempFile.copyTo(destinationFile, overwrite = true)
                 tempFile.delete()
@@ -196,8 +213,10 @@ class ApkDownloader(
 
     fun cleanUpOldUpdates(keepVersionCode: Int? = null) {
         updatesDir.listFiles()?.forEach { file ->
-            val keepApk = keepVersionCode != null && file.name == "telegrive_v$keepVersionCode.apk"
-            val keepTmp = keepVersionCode != null && file.name == "telegrive_v$keepVersionCode.apk.tmp"
+            val keepApk = keepVersionCode != null &&
+                (file.name == "telegrive_v$keepVersionCode.apk" || file.name == "kiloodrive_v$keepVersionCode.apk")
+            val keepTmp = keepVersionCode != null &&
+                (file.name == "telegrive_v$keepVersionCode.apk.tmp" || file.name == "kiloodrive_v$keepVersionCode.apk.tmp")
             if (!keepApk && !keepTmp) {
                 runCatching { file.delete() }
             }
