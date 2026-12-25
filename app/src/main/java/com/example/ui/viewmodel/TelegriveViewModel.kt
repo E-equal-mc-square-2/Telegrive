@@ -109,6 +109,11 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
     val firestoreDb = app.firestoreDb
     private val pricingAiService = OwnerPricingAiService()
 
+    private fun googleWebClientId(): String {
+        val resourceId = app.resources.getIdentifier("default_web_client_id", "string", app.packageName)
+        return if (resourceId == 0) "" else runCatching { app.getString(resourceId) }.getOrDefault("")
+    }
+
     val charlotteEnabled = charlotteManager.isEnabled
     val charlottePairedDeviceLabel = charlotteManager.pairedDeviceLabel
     val charlottePendingApprovals = charlotteManager.pendingApprovals
@@ -1379,7 +1384,7 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
             onComplete?.invoke(false)
             return
         }
-        val webClientId = runCatching { app.getString(R.string.default_web_client_id) }.getOrDefault("")
+        val webClientId = googleWebClientId()
         viewModelScope.launch {
             _isBusy.value = true
             when (val outcome = onGoogleSignInClicked(activityContext, auth, webClientId)) {
@@ -1432,7 +1437,7 @@ class TelegriveViewModel(application: Application) : AndroidViewModel(applicatio
     fun trySilentFirebaseGoogleSignIn(activityContext: Context) {
         val auth = firebaseAuth ?: return
         if (auth.currentUser != null) return
-        val webClientId = runCatching { app.getString(R.string.default_web_client_id) }.getOrDefault("")
+        val webClientId = googleWebClientId()
         if (webClientId.isBlank()) return
         viewModelScope.launch {
             attemptAutoSignIn(activityContext, auth, webClientId)

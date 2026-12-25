@@ -39,6 +39,22 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Configure Firebase Services
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            echo "Decoded GOOGLE_SERVICES_JSON_BASE64 into app/google-services.json."
+          elif [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            echo "Configured app/google-services.json from GOOGLE_SERVICES_JSON."
+          else
+            rm -f app/google-services.json
+            echo "::warning::Firebase configuration secret is missing (GOOGLE_SERVICES_JSON or GOOGLE_SERVICES_JSON_BASE64). Building with the empty OAuth fallback."
+          fi
+
       - name: Resolve Version Information
         id: version
         run: |
