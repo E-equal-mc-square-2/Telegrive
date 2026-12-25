@@ -119,6 +119,7 @@ enum class MediaFeedFilter(val label: String) {
     ON_THIS_DAY("On Day")
 }
 
+@Suppress("UnsafeOptInUsageError")
 @OptIn(ExperimentalFoundationApi::class, UnstableApi::class)
 @Composable
 fun TikTokMediaFeedScreen(
